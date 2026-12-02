@@ -1,0 +1,74 @@
+.replay-panel { --oi-put: #76d9b2; --oi-call: #ff968d; }
+#view-options.replay-offline { display: flex; flex-direction: column; }
+#view-options.replay-offline > .replay-panel { order: -1; }
+.replay-panel .panel-head { flex-wrap: wrap; }
+.replay-selects [hidden], .replay-provenance[hidden] { display: none; }
+.replay-selects { gap: 10px; align-items: flex-end; }
+.replay-selects label { min-width: 135px; }
+.replay-provenance { padding: 12px 20px; border-bottom: 1px solid var(--line); background: #162b36; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.replay-provenance[data-state="error"] { color: var(--amber); }
+.replay-selects, .replay-chart-head, .replay-legend, .replay-presets { display: flex; flex-wrap: wrap; align-items: center; }
+.replay-chart-head { justify-content: space-between; gap: 12px; padding: 16px 20px 6px; }
+.replay-legend { gap: 9px 17px; font-size: 12px; color: var(--muted); }
+.replay-legend span { display: inline-flex; gap: 6px; align-items: center; }
+.replay-legend i { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+.replay-legend-put { background: var(--oi-put); }
+.replay-legend-call { background: var(--oi-call); }
+.replay-legend-added { background: repeating-linear-gradient(135deg,#8a9ea9 0 2px,#2f4252 2px 5px); }
+.replay-legend-removed { border: 1px dashed #c5cfda; }
+.replay-chart { position: relative; overflow-x: auto; padding: 0 12px; scrollbar-width: thin; }
+.replay-chart svg { display: block; min-width: 610px; width: 100%; max-height: 360px; }
+.replay-chart .replay-strike rect:first-child { fill: transparent; }
+.replay-chart .replay-strike:hover rect:first-child, .replay-chart .replay-strike:focus rect:first-child,
+.replay-chart .replay-strike.active rect:first-child { fill: #a1bec616; stroke: #96a9b6; stroke-width: .6; }
+.replay-chart .replay-strike { outline: none; cursor: crosshair; }
+.replay-chart .replay-strike:focus-visible rect:first-child { stroke: white; stroke-width: 2; }
+.replay-chart text { font-family: inherit; }
+.replay-chart .replay-empty { min-height: 118px; display: grid; place-content: center; padding: 20px; }
+.replay-controls { padding: 12px 21px 18px; }
+.replay-period, .replay-extent { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.replay-period strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+.replay-period button { padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; }
+.replay-period button[aria-pressed="true"] { background: #173831; color: #a8f1d6; border-color: #376b5b; }
+.replay-range { height: 34px; position: relative; cursor: pointer; touch-action: pan-y; }
+.replay-track { position: absolute; left: 9px; right: 9px; height: 4px; top: calc(50% - 2px); border-radius: 3px; background: #3b4b5c; pointer-events: none; }
+.replay-track span { display: block; position: absolute; height: 100%; background: var(--mint); border-radius: inherit; }
+.replay-range input[type="range"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; background: transparent; border: 0; box-shadow: none; appearance: none; pointer-events: none; }
+.replay-range input[type="range"]::-webkit-slider-runnable-track { background: transparent; height: 20px; }
+.replay-range input[type="range"]::-moz-range-track { background: transparent; }
+.replay-range input[type="range"]::-webkit-slider-thumb { appearance: none; width: 18px; height: 20px; border: 2px solid #d2f4e6; border-radius: 9px; background: #25866c; pointer-events: auto; cursor: grab; }
+.replay-range input[type="range"]::-moz-range-thumb { width: 15px; height: 17px; border: 2px solid #d2f4e6; border-radius: 9px; background: #25866c; pointer-events: auto; cursor: grab; }
+.replay-range input:focus-visible { outline: 1px solid var(--mint); outline-offset: 1px; }
+.replay-range input:disabled { visibility: hidden; }
+.replay-extent { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.replay-presets { margin-top: 12px; gap: 6px; }
+.replay-presets button { border: 1px solid var(--line); color: var(--muted); border-radius: 5px; background: #172635; padding: 5px 10px; font-size: 12px; }
+.replay-presets button:hover { border-color: #618579; }
+.replay-presets button[aria-pressed="true"] { border-color: #5aab90; background: #183c34; color: #c2f6e2; }
+.replay-totals { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); padding: 16px 20px; gap: 17px 20px; border-top: 1px solid var(--line); }
+.replay-totals > div { display: grid; gap: 5px; align-content: start; }
+.replay-totals span, .replay-totals small { font-size: 11px; color: var(--muted); }
+.replay-totals strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.replay-totals #oi-replay-call, .replay-totals #oi-replay-call-delta { color: var(--oi-call); }
+.replay-totals #oi-replay-put, .replay-totals #oi-replay-put-delta { color: var(--oi-put); }
+.replay-totals #oi-replay-spot { font-size: 15px; }
+.replay-tooltip { position: fixed; z-index: 15; pointer-events: none; width: min(292px, calc(100vw - 18px)); padding: 12px; border: 1px solid #4d6376; border-radius: 8px; box-shadow: 0 7px 26px #0006; background: #11212f; font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }
+.replay-tooltip[hidden] { display: none; }
+.replay-tooltip header { font-weight: 650; margin-bottom: 7px; }
+.replay-tooltip table { border-collapse: collapse; width: 100%; min-width: 0; }
+.replay-tooltip th, .replay-tooltip td { border: 0; background: none; padding: 3px 0 3px 8px; white-space: nowrap; text-align: right; font-size: 11px; }
+.replay-tooltip th:first-child, .replay-tooltip td:first-child { padding-left: 0; text-align: left; color: var(--muted); }
+.replay-tooltip th:nth-child(2) { color: var(--oi-put); }
+.replay-tooltip th:nth-child(3) { color: var(--oi-call); }
+.replay-tooltip p { margin-top: 6px; font-size: 11px; color: var(--amber); }
+.replay-connection summary { cursor: pointer; padding: 15px 20px; font-size: 14px; font-weight: 600; }
+@media (max-width: 760px) {
+  .replay-totals { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .replay-context-metric { order: 1; }
+  .replay-controls, .replay-chart-head, .replay-totals { padding-left: 14px; padding-right: 14px; }
+  .replay-selects { width: 100%; }
+  .replay-selects label { flex: 1 1 145px; }
+  .replay-selects select { width: 100%; }
+  .replay-provenance { padding-left: 14px; padding-right: 14px; }
+  .replay-chart svg { min-width: 590px; }
+}

@@ -1,0 +1,53 @@
+# Python environments, generated packages and caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+.tox/
+# Local credentials; the blank setup template is intentionally tracked
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+# Local market data, recordings, backups and operating state
+data/
+work/
+runtime/
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-*
+*.sqlite3-*
+*.db-*
+*.zip
+*.gz
+*.parquet
+*.log
+*.bak
+*.tmp
+# Private local handoffs, account/trade reviews and supplied conversations
+docs/CONTINUATION.md
+docs/verification/
+docs/reviews/
+# Coverage, editor and OS artifacts
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+node_modules/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

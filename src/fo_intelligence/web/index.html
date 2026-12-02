@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explainable Indian stock futures and options research.">
+  <title>F&O Intelligence — Research workspace</title>
+  <script src="/assets/forward-paths.js" defer></script>
+  <link rel="stylesheet" href="/assets/level-research.css"><script src="/assets/level-research.js" defer></script>
+  <link rel="stylesheet" href="/assets/app.css"><link rel="stylesheet" href="/assets/oi-range.css"><script src="/assets/oi-range.js" defer></script><link rel="stylesheet" href="/assets/paper-workspace.css"><script src="/assets/paper-workspace.js" defer></script><script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/" aria-label="F&O Intelligence home"><span class="brand-mark">F↗</span><span>F&O<span class="brand-sub">INTELLIGENCE</span></span></a>
+    <div class="nav-label">YOUR WORKFLOW</div>
+    <nav aria-label="Main navigation">
+      <button class="nav-item active" data-view="overview"><span class="nav-icon" aria-hidden="true">▦</span><span>Today's watchlist</span></button>
+      <button class="nav-item" data-view="research"><span class="nav-icon" aria-hidden="true">⌕</span><span>Evening shortlist</span></button>
+      <button class="nav-item" data-view="options"><span class="nav-icon" aria-hidden="true">≋</span><span>Stock & OI evidence</span></button>
+      <button class="nav-item" data-view="forward"><span class="nav-icon" aria-hidden="true">↗</span><span>Forward record</span></button>
+      <div class="nav-label secondary-label">WORKSPACE</div>
+      <button class="nav-item" data-view="health"><span class="nav-icon" aria-hidden="true">◉</span><span>Data health</span></button>
+      <button class="nav-item" data-view="setup"><span class="nav-icon" aria-hidden="true">⚙</span><span>Connection setup</span></button>
+    </nav>
+    <div class="sidebar-bottom"><span class="version">Local workspace · No order execution</span></div>
+  </aside>
+  <div class="app-shell">
+    <header class="topbar"><div class="breadcrumb">Private workspace <span>/</span> Stock F&O</div><div class="top-actions"><span id="clock" class="clock">India time</span><span id="feed-status" class="pill">Starting</span><button id="connect" class="button primary">Connect Kite ↗</button></div></header>
+    <main>
+      <div class="page-heading"><div><div class="eyebrow">PRICE · POSITIONING · EVIDENCE</div><h1 id="page-title">Today's watchlist</h1><p id="page-subtitle">Follow your candidates and understand what is changing.</p></div><button id="edit-watchlist" class="button secondary">＋ Edit watchlist</button></div>
+      <div id="mode-banner" class="notice" role="status"></div><div id="connection-error" class="notice error hidden" role="alert"></div>
+      <section id="workspace-metrics" class="metrics" aria-label="Workspace statistics">
+        <article class="metric"><span>WATCHING</span><strong id="metric-watch">—</strong><small>Stock underlyings</small></article>
+        <article class="metric"><span>LOADED UNIVERSE</span><strong id="metric-universe">—</strong><small id="metric-contracts">Connect to load contracts</small></article>
+        <article class="metric"><span>FRESH / SUBSCRIBED</span><strong id="metric-fresh">—</strong><small id="metric-coverage">Waiting for observations</small></article>
+        <article class="metric"><span>FEED UPDATES</span><strong id="metric-updates">—</strong><small>During this connection</small></article>
+      </section>
+      <section id="view-overview" class="view">
+        <div id="publication-status" class="notice subtle">Your manual watchlist remains available. A completed real evening scan can prepare the next trading session.</div>
+        <div id="late-watchlist-status" class="notice subtle" hidden></div>
+        <article class="panel" id="queued-watchlist" hidden>
+          <div class="panel-head"><div><h2 id="queued-watchlist-title">Next session's shortlist</h2><p id="queued-watchlist-detail"></p></div><button class="button secondary" data-go="research">Review selection evidence →</button></div>
+          <p class="panel-foot" id="queued-watchlist-symbols"></p>
+        </article>
+        <article class="panel watch-panel">
+          <div class="panel-head"><div><h2>Stocks under observation</h2><p>Cash day change and comparable futures price/OI changes.</p></div><label class="control-label">Futures comparison<select id="watch-window"><option value="connection">Since connection</option><option value="5">Last 5 minutes</option><option value="15">Last 15 minutes</option><option value="30">Last 30 minutes</option></select></label></div>
+          <div class="table-scroll"><table class="watch-table"><thead><tr><th>STOCK / COMPANY</th><th class="numeric">CASH PRICE · ₹</th><th class="numeric">CASH DAY %</th><th class="numeric">FUT. PRICE Δ %</th><th class="numeric">FUT. OI</th><th class="numeric">FUT. OI Δ</th><th class="numeric">FUT. OI Δ %</th><th class="numeric">CASH VOLUME</th><th>OBSERVATION</th><th>DATA</th></tr></thead><tbody id="watch-rows"></tbody></table></div>
+          <div id="watch-empty" class="empty"><h3>Start with your research watchlist</h3><p>Add up to 20 real stock symbols and connect Kite, or prepare a shortlist using imported evening data.</p><button class="button secondary" data-action="watchlist">Add stocks</button></div>
+          <div id="watch-baseline" class="panel-foot">Futures changes use the same instrument and comparison period. Cash day % is shown separately.</div>
+        </article>
+        <article id="level-research-panel" class="panel level-panel" hidden>
+          <div class="panel-head"><div><h2>OI approach &amp; reaction</h2><p>Follow a frozen nearby level through an approach, reaction or break. Research observations, not entry signals.</p></div><span class="small-tag">Saved minute by minute</span></div>
+          <form id="level-filters" class="level-filters">
+            <label>Session · IST<input id="level-session" type="date" list="level-sessions" required><datalist id="level-sessions"></datalist></label>
+            <label>Stock<input id="level-symbol" maxlength="30" placeholder="All monitored stocks" autocomplete="off"></label>
+            <label>Research group<select id="level-family"><option value="oi_concentration">OI concentrations</option><option value="price_only">Price-only comparison</option></select></label>
+            <button class="button secondary" type="submit">Refresh observations</button>
+          </form>
+          <p id="level-status" class="panel-foot" aria-live="polite"></p>
+          <div id="level-rows" class="table-scroll"></div>
+          <div id="level-detail" class="level-detail" hidden></div>
+          <p class="panel-foot">OI uses the monitored expiry and strike basket. The price-only comparison freezes a recent cash-price high or low without using OI. Missing minutes interrupt a sequence. These research thresholds have not been validated for trading.</p>
+        </article>
+        <div class="workspace-grid">
+          <article class="panel radar-panel"><div class="panel-head"><div><h2>What changed?</h2><p>Completed-minute option OI reactions near strikes and rolling futures price/OI changes.</p></div><span class="small-tag">Cash / futures / options</span></div><div id="radar-events" class="radar-events"><div class="empty"><h3>Waiting for comparable history</h3><p>Events require a complete observation window. Missing history is never treated as neutral.</p></div></div></article>
+          <article class="panel detail-panel"><div class="panel-head"><div><span class="eyebrow">SELECTED STOCK</span><h2 id="selected-title">Select a stock</h2></div><span id="selected-quality" class="pill">Waiting</span></div><div id="selected-detail"></div><div class="panel-foot"><button class="text-button" data-go="options">Inspect option positioning →</button></div></article>
+        </div>
+      </section>
+      <section id="view-options" class="view hidden">
+        <article class="panel">
+          <div class="panel-head chain-head"><div><h2 id="chain-title">Stock & option evidence</h2><p id="chain-context">Select a watchlist stock and an expiry.</p></div><div class="chain-controls"><label>Stock<select id="chain-stock" aria-label="Option-chain stock"></select></label><label>Option expiry<select id="chain-expiry" aria-label="Option-chain expiry"></select></label><button id="recenter" class="button secondary">Refresh strike window</button></div></div>
+          <div class="chain-summary"><div><span>CASH PRICE · ₹</span><strong id="chain-spot">—</strong></div><div><span>SELECTED-STRIKE PCR</span><strong id="chain-pcr">—</strong></div><div><span>FRESH OI OBSERVATIONS</span><strong id="chain-coverage">—</strong></div><div><span>EXPIRY CONTRACT COVERAGE</span><strong id="chain-partial">—</strong></div></div>
+          <div id="chain-reason" class="panel-foot">PCR requires comparable observations for the declared strike basket.</div>
+        </article>
+        <article class="panel replay-panel" id="oi-replay-panel" aria-labelledby="oi-replay-heading">
+          <div class="panel-head"><div><h2 id="oi-replay-heading">Open interest by strike</h2><p id="oi-replay-context">Choose a recorded stock and time range.</p></div>
+            <div class="chain-controls replay-selects">
+              <label>Recording source<select id="oi-replay-source"><option value="working">Working recordings</option><option value="archive">Saved archive</option></select></label>
+              <label id="oi-replay-archive-session-label" hidden>Saved session<select id="oi-replay-archive-session"><option value="">Choose a saved session</option></select></label>
+              <label>Recorded stock<select id="oi-replay-stock"></select></label>
+              <label>Expiry<select id="oi-replay-expiry"></select></label>
+              <label id="oi-replay-date-label">Recording date<select id="oi-replay-date"></select></label>
+              <button type="button" id="oi-replay-refresh-archive" class="button secondary" hidden>Refresh archive</button>
+            </div>
+          </div>
+          <div class="replay-provenance" id="oi-replay-provenance" role="status" hidden></div>
+          <div class="replay-chart-head">
+            <div class="replay-legend" aria-label="Chart legend">
+              <span><i class="replay-legend-put"></i>Put OI</span><span><i class="replay-legend-call"></i>Call OI</span>
+              <span><i class="replay-legend-added"></i>Added</span><span><i class="replay-legend-removed"></i>Removed</span>
+            </div>
+            <label class="checkbox-label"><input id="oi-replay-overlay" type="checkbox" checked> Show OI change</label>
+          </div>
+          <div id="oi-replay-chart" class="replay-chart" aria-label="Strike chart"></div>
+          <div id="oi-replay-tooltip" role="tooltip" class="replay-tooltip" hidden></div>
+          <div class="replay-controls">
+            <div class="replay-period"><strong id="oi-replay-window">Waiting for recorded minutes</strong><button type="button" id="oi-replay-follow" class="text-button" aria-pressed="true">Follow latest</button></div>
+            <div id="oi-replay-range" class="replay-range">
+              <div class="replay-track"><span id="oi-replay-track-selection"></span></div>
+              <input type="range" id="oi-replay-start" aria-label="Range start minute" step="1" min="0" max="1" value="0" disabled>
+              <input type="range" id="oi-replay-end" aria-label="Range end minute" step="1" min="0" max="1" value="1" disabled>
+            </div>
+            <div class="replay-extent"><span id="oi-replay-first">—</span><span id="oi-replay-last">—</span></div>
+            <div id="oi-replay-presets" class="replay-presets" aria-label="Comparison duration">
+              <button type="button" data-minutes="2">2 min</button><button type="button" data-minutes="5" aria-pressed="true">5 min</button><button type="button" data-minutes="10">10 min</button><button type="button" data-minutes="15">15 min</button><button type="button" data-minutes="30">30 min</button><button type="button" data-minutes="60">1 hr</button><button type="button" data-minutes="120">2 hr</button><button type="button" data-minutes="180">3 hr</button><button type="button" data-minutes="all">Full recording</button>
+            </div>
+          </div>
+          <div class="replay-totals" role="group" aria-label="Open interest for the selected time range">
+            <div><span>Total call OI</span><strong id="oi-replay-call">—</strong><small id="oi-replay-call-end"></small></div>
+            <div><span>Total put OI</span><strong id="oi-replay-put">—</strong><small id="oi-replay-put-end"></small></div>
+            <div class="replay-context-metric"><span>Recorded-minute PCR</span><strong id="oi-replay-pcr">—</strong><small id="oi-replay-coverage"></small></div>
+            <div><span>Call OI change</span><strong id="oi-replay-call-delta">—</strong><small id="oi-replay-call-range"></small></div>
+            <div><span>Put OI change</span><strong id="oi-replay-put-delta">—</strong><small id="oi-replay-put-range"></small></div>
+            <div class="replay-context-metric"><span>Cash at endpoints</span><strong id="oi-replay-spot">—</strong><small>₹ per share</small></div>
+          </div>
+          <div class="panel-foot" id="oi-replay-note" role="status"></div>
+        </article>
+        <details class="panel distribution replay-connection"><summary>Live snapshot since connection</summary>
+          <div class="panel-head"><div><h2>Option positioning by strike</h2><p id="distribution-subtitle">Current call and put open interest</p></div><div class="chain-controls"><label>Chart metric<select id="chart-metric"><option value="oi">Open interest</option><option value="oi_change">OI change</option><option value="oi_change_pct">OI change %</option></select></label><div class="legend"><span><i class="call-dot"></i>Call</span><span><i class="put-dot"></i>Put</span></div></div></div>
+          <div id="oi-chart" class="oi-chart" aria-label="Call and put positioning chart"></div>
+          <div id="chart-baseline" class="panel-foot">OI is outstanding positioning. It does not establish buyer/seller intent or a defended price level.</div>
+        </details>
+        <article class="panel chain-panel"><div class="panel-head"><div><h2>Option chain</h2><p id="chain-baseline">OI changes are shown against their recorded baseline. Volume is cumulative for the session.</p></div><details class="reading-help"><summary>How to read</summary><p>OI is outstanding positions. OI Δ is the absolute change; OI Δ % uses the earlier OI as denominator. A missing baseline stays unavailable. Call and put colours identify contract sides, not trade direction.</p></details></div><div class="table-scroll"><table class="chain-table"><thead><tr><th class="numeric call-text">CALL OI</th><th class="numeric">OI Δ</th><th class="numeric">OI Δ %</th><th class="numeric">VOLUME</th><th class="numeric">BID / ASK · ₹</th><th class="numeric">PREMIUM · ₹</th><th class="strike">STRIKE</th><th class="numeric">PREMIUM · ₹</th><th class="numeric">BID / ASK · ₹</th><th class="numeric">VOLUME</th><th class="numeric">OI Δ %</th><th class="numeric">OI Δ</th><th class="numeric put-text">PUT OI</th></tr></thead><tbody id="chain-rows"></tbody></table></div><div id="chain-empty" class="empty"><h3>Waiting for a strike window</h3><p>A current cash quote is needed to choose nearby strikes. The selected contracts then subscribe automatically.</p></div><div class="panel-foot">Option premium is different from the stock price. Selected strikes do not describe the full expiry. OI/volume are shown in source units unless verified otherwise.</div></article>
+        <article class="panel history-panel"><div class="panel-head"><div><h2>Futures observation history</h2><p>Price, open interest and cumulative traded volume for the same futures contract.</p></div><div class="chain-controls"><label>Range<select id="history-window"><option value="5">5 minutes</option><option value="15" selected>15 minutes</option><option value="30">30 minutes</option></select></label><button id="history-refresh" class="button secondary">Refresh history</button></div></div><div id="history-content" class="empty"><p>Select a stock to see its recorded observations.</p></div></article>
+        <article class="panel"><div class="panel-head"><div><h2>Selected-strike PCR over time</h2><p>Comparable PCR readings received while this page is open. Changing stock, expiry or strike basket starts a new series.</p></div></div><div id="pcr-series" class="history-single"></div></article>
+      </section>
+      <section id="view-research" class="view hidden">
+        <div id="research-source" class="notice">REAL EOD RESEARCH · Import exchange files to evaluate actual stocks. A research ranking is not a calibrated trading signal.</div>
+        <details class="panel import-panel" open><summary>Add a completed trading session</summary><form id="import-form" class="import-form"><p>Select the trading date to fetch the official NSE cash and derivatives reports. You can also import the two unzipped UDiFF CSVs for that date.</p><div class="form-grid"><label>Trading session<input id="import-session" type="date" required></label><button id="fetch-eod" type="button" class="button primary">Fetch NSE Bhavcopy</button><label>Cash UDiFF CSV<input id="cash-file" type="file" accept=".csv,text/csv" required></label><label>F&O UDiFF CSV<input id="fo-file" type="file" accept=".csv,text/csv" required></label><button id="import-submit" class="button secondary" type="submit">Import session</button></div><p id="import-feedback" class="form-feedback" role="status"></p></form></details>
+        <article class="panel"><div class="panel-head chain-head"><div><h2>Run the evening shortlist</h2><p id="research-status">Loading saved sessions…</p></div><div class="chain-controls"><label>Imported session<select id="scan-session"></select></label><label>Maximum stocks<select id="scan-limit"><option value="15">15</option><option value="20">20</option></select></label><button id="scan-real" class="button primary" disabled>Run real scan</button></div></div><p id="scan-feedback" class="panel-foot" role="status">A valid scan prepares the next trading session. Insufficient history and missing inputs are reported explicitly.</p>
+          <div class="scan-schedule"><label class="checkbox-label"><input type="checkbox" id="schedule-enabled" disabled> Fetch and scan after 18:30 IST while the server is running</label><p id="schedule-status" role="status">Loading schedule…</p><p id="schedule-feedback" role="status"></p></div>
+          <div class="chain-summary"><div><span>INPUTS / UNIVERSE</span><strong id="scan-evaluated">—</strong></div><div><span>SELECTED / LIMIT</span><strong id="scan-selected">—</strong></div><div><span>REJECTED</span><strong id="scan-rejected">—</strong></div><div><span>TARGET SESSION</span><strong id="scan-next-session">—</strong></div></div>
+          <div class="panel-head run-controls"><label>Saved runs<select id="research-runs" aria-label="Saved research runs"></select></label><label class="checkbox-label"><input type="checkbox" id="show-rejected"> Include rejected & reserve names</label><button id="research-backup" class="button secondary">Back up research</button></div>
+          <div class="table-scroll"><table class="research-table"><thead><tr><th>RANK / STATUS</th><th>STOCK</th><th class="numeric">CASH CLOSE · ₹</th><th class="numeric">DAY %</th><th>SETUP / BIAS</th><th class="numeric">REL. VOLUME</th><th class="numeric">FUT. OI Δ %</th><th class="numeric">PCR</th><th class="numeric">SCORE</th><th>WHY SELECTED / EXCLUDED</th></tr></thead><tbody id="research-rows"></tbody></table></div>
+          <div id="run-publication" class="panel-foot" role="status"></div>
+          <div class="panel-foot" id="late-activation" hidden><button id="monitor-scan" class="button secondary" type="button">Monitor from now</button><p id="monitor-scan-help"></p><p id="monitor-scan-feedback" role="status"></p></div>
+          <div id="research-empty" class="empty"><h3>No real shortlist yet</h3><p>Import completed-session data and run a scan. No fictional stocks will substitute for missing real data.</p></div><div id="research-audit" class="panel-foot"></div>
+        </article>
+        <article class="panel backtest-panel"><div class="panel-head"><div><h2>Backtest the evening shortlist</h2><p>Replay imported Bhavcopy sessions. Each selected stock’s directional return uses the following session’s cash open and close. Enter the assumed cost for a round trip. One basis point equals 0.01%.</p></div></div>
+          <form id="backtest-form" class="backtest-form"><div class="backtest-fields">
+            <label>First signal session<input id="bt-start" type="date" required></label><label>Last signal session<input id="bt-end" type="date" required></label>
+            <label>Holdout begins (optional)<input id="bt-holdout" type="date"></label><label>Maximum candidates<input id="bt-limit" type="number" min="1" max="20" step="1" value="15" required></label>
+            <label>Round-trip cost (bps)<input id="bt-cost" type="number" min="0" max="1000" step="any" value="0" required></label>
+            <button id="bt-submit" type="submit" class="button primary">Run backtest</button>
+          </div><p id="bt-feedback" role="status" class="form-feedback"></p></form>
+          <div class="panel-head run-controls"><label>Saved backtests<select id="bt-runs" aria-label="Saved backtests"></select></label></div>
+          <div id="bt-summary" class="backtest-summary"><p>Select a saved backtest or run the imported date range.</p></div>
+          <form id="bt-filter-form" class="backtest-form hidden" aria-label="Filter stock outcomes"><div class="backtest-fields">
+            <label>Exact stock symbol<input id="bt-symbol" type="text" maxlength="30" placeholder="e.g. RELIANCE" autocomplete="off"></label>
+            <label>Signal date<input id="bt-signal" type="date"></label>
+            <label>Outcome sample<select id="bt-sample"><option value="">All stock outcomes</option><option value="selected">Included shortlist selections</option></select></label>
+            <button type="submit" class="button secondary">Apply filters</button><button id="bt-clear" type="button" class="button secondary">Clear filters</button>
+          </div></form>
+          <div id="bt-outcomes" class="table-scroll"></div><div class="backtest-paging"><button id="bt-prev" type="button" class="button secondary" disabled>Previous</button><span id="bt-page" aria-live="polite"></span><button id="bt-next" type="button" class="button secondary" disabled>Next</button></div>
+        </article>
+        <details id="research-testing" class="panel testing-panel"><summary>Developer testing · fictional fixtures</summary><div class="testing-content"><p>SYN01–SYN36 are invented symbols for testing filters and storage. They cannot become a real watchlist.</p><label class="checkbox-label"><input id="show-synthetic" type="checkbox"> Include synthetic runs in the saved-run list</label><button id="scan-demo" class="button secondary">Run synthetic test</button></div></details>
+      </section>
+      <section id="view-forward" class="view hidden">
+        <article class="panel"><div class="panel-head"><div><h2>Evening picks during the session</h2><p>Each row follows the direction recorded when the evening list was published. Times are IST.</p></div>
+          <div class="chain-controls"><label>Target session<select id="forward-session"></select></label><button id="forward-refresh" class="button secondary">Refresh outcomes</button></div></div>
+          <div class="panel-head"><label>Measure observed moves from<select id="path-basis"><option value="path">Evening signal close</option><option value="from_open">Target session open</option></select></label><p id="path-status" role="status"></p></div>
+          <div class="table-scroll"><table><thead><tr><th>Stock / evening bias</th><th>Opening gap</th><th>Reference · ₹</th><th>Last cash · ₹</th><th>Move in bias direction</th><th>Best in favour</th><th>Worst against</th><th>Recorded coverage</th></tr></thead><tbody id="path-picks"></tbody></table></div>
+          <div class="panel-foot">Best and worst use recorded cash-minute prices. A positive directional move favours the published bias. Peak times identify observed minutes. Prices during gaps can extend beyond the recorded range.</div>
+          <details id="cash-gap-details" class="panel-foot" hidden><summary id="cash-gap-summary"></summary><p id="cash-gap-times"></p></details>
+        </article>
+        <article class="panel"><div class="panel-head"><div><h2>Intraday flag scorecard</h2><p>For each horizon, see how often the stock moved in the flagged direction and its average move in that direction.</p></div></div>
+          <div class="table-scroll"><table aria-label="Intraday flag results for the selected session"><thead><tr><th>Signal</th><th>Flags</th><th>After 5 min</th><th>After 15 min</th><th>After 30 min</th></tr></thead><tbody id="flag-scorecard"></tbody></table></div>
+          <p class="panel-foot">Each ratio shows favourable / measured. Flat moves count as measured. A horizon needs a recorded confirmation and a continuous cash-price path. Several flags may refer to the same stock.</p>
+        </article>
+        <article class="panel" id="late-path-panel" hidden>
+          <div class="panel-head"><div><h2>Scans monitored from their activation time</h2><p id="late-path-status"></p></div></div>
+          <div class="table-scroll"><table aria-label="Late scan outcomes"><thead><tr><th>Stock / bias</th><th>First cash after start · ₹</th><th>Last cash · ₹</th><th>Move in bias direction</th><th>Best in favour</th><th>Worst against</th><th>After 5 / 15 / 30 min</th><th>Coverage since start</th></tr></thead><tbody id="late-path-rows"></tbody></table></div>
+          <p class="panel-foot">Only completed cash minutes after the recorded start count. The reference needs a timely first sample. Earlier moves and full-day highs/lows are excluded. Gaps can hide larger moves; these are cash-price observations before costs.</p>
+        </article>
+        <article class="panel" id="oi-comparison-panel">
+          <div class="panel-head"><div><h2>Does the OI increase help?</h2><p>Compare price reactions near OI concentration levels with an OI increase of at least 2% and with smaller changes.</p></div></div>
+          <p class="panel-foot" id="oi-comparison-status" role="status">Select a recorded session.</p>
+          <div class="table-scroll"><table aria-label="OI change filter comparison"><thead><tr><th>OI change</th><th>Candidates / stocks</th><th>After 5 min</th><th>After 15 min</th><th>After 30 min</th></tr></thead><tbody id="oi-comparison-groups"></tbody></table></div>
+          <details class="panel-foot"><summary>Comparison method and recent candidates</summary>
+            <p>Each group uses the same price-move and level-selection rules. The first eligible candidate per stock and direction in each five-minute window is saved before applying the OI-change filter. Ratios show favourable / measured cash moves. Flat moves count as measured. Gaps and pending outcomes are excluded from means.</p>
+            <p>The levels themselves use starting OI. Different stocks and times can influence the results. Collection begins when this update runs during a connected market session.</p>
+            <div class="table-scroll"><table aria-label="Recent OI comparison candidates"><thead><tr><th>Stock / direction</th><th>Recorded · IST</th><th>Strike / expiry</th><th>OI change</th><th>After 5 / 15 / 30 min</th></tr></thead><tbody id="oi-comparison-recent"></tbody></table></div>
+          </details>
+        </article>
+        <article class="panel"><div class="panel-head"><div><h2>After an intraday flag</h2><p>Follow each confirmed flag in its own direction from the first timely cash sample at or after confirmation. Expand a flag for the OI and price evidence.</p></div></div>
+          <div class="table-scroll"><table><thead><tr><th>Stock / flag evidence</th><th>Confirmed · IST</th><th>Reference · ₹</th><th>Latest directional move</th><th>Best in favour</th><th>Worst against</th><th>Move after 5 / 15 / 30 min</th><th>Recorded coverage</th></tr></thead><tbody id="path-flags"></tbody></table></div>
+          <p class="panel-foot" id="flag-status" role="status"></p>
+        </article>
+        <article class="panel"><div class="panel-head"><div><h2>Official end-of-day outcomes</h2><p>The final NSE cash file supplies the opening gap, full-session range and closing result.</p></div></div>
+          <p id="forward-state" role="status" class="panel-foot">Loading published lists…</p>
+          <div class="table-scroll"><table><thead><tr><th>Rank</th><th>Stock</th><th>Evening bias</th><th>Signal close · ₹</th><th>Next open · ₹</th><th>Next close · ₹</th><th>Opening gap</th><th>Cash move</th><th>Directional move</th><th>Best / worst from open</th><th>Outcome</th></tr></thead><tbody id="forward-rows"></tbody></table></div>
+          <div class="panel-foot">Cash move uses the next session’s open and close. Directional move reverses the sign for bearish selections and excludes costs. Intraday triggers and option fills require a separate paper-trading record.</div>
+        </article>
+      </section>
+      <section id="view-health" class="view hidden"><div class="health-grid"><article class="panel"><div class="panel-head"><h2>Connection & data quality</h2></div><div id="health-details" class="health-details"></div></article><article class="panel"><div class="panel-head"><h2>Operational activity</h2></div><div id="events" class="events"></div></article></div><div class="notice subtle">Feed freshness and contract activity differ. A quiet or closed market may have older observations. Change calculations require comparable endpoints; an unavailable value is not zero.</div></section>
+      <section id="view-setup" class="view hidden"><div class="setup-grid"><article class="panel setup-card"><div class="eyebrow">CONNECT YOUR DATA</div><h2>Connect through your local workspace</h2><ol class="setup-steps"><li><span>01</span><div><h3>Local credentials</h3><p>Set <code>KITE_API_KEY</code>, <code>KITE_API_SECRET</code> and <code>APP_MODE=live</code> in the project's <code>.env</code>. Credentials never appear in this dashboard.</p><div id="credential-status" class="small-tag">Checking configuration</div></div></li><li><span>02</span><div><h3>Registered redirect</h3><div class="copy-field"><code>http://127.0.0.1:8765/kite/callback</code><button id="copy-redirect" class="text-button">Copy</button></div></div></li><li><span>03</span><div><h3>Your broker login</h3><p>Use Connect Kite and complete login on Zerodha's page. Streaming requires an active market-data entitlement. Login again when your session expires.</p></div></li></ol></article><article class="panel setup-card"><div class="eyebrow">OBSERVE → EXPLAIN → VALIDATE</div><h2>A research workspace</h2><p>The evening shortlist uses imported market data. Today's watchlist follows live observations. Every comparison keeps its instrument, expiry and baseline explicit.</p><div class="method-note"><strong>Understand the evidence</strong><p>Large OI is not proof of institutional intent. Price/OI labels are descriptive. Research scores are not probabilities. The application has no order execution.</p></div><p class="fine-print">Keep the backend running to collect observations. Session tokens stay in memory. Research files, watchlists and permitted observations are stored locally. Review coverage and source units before using the data for decisions.</p></article></div></section>
+      <footer><span>PRIVATE RESEARCH WORKSPACE</span></footer>
+    </main>
+  </div>
+  <dialog id="daily-options-dialog" class="daily-options" aria-labelledby="daily-options-title">
+    <div class="dialog-head"><h2 id="daily-options-title">Closing option chain</h2><button type="button" id="daily-options-close" class="icon-button" aria-label="Close closing option chain">×</button></div>
+    <p id="daily-options-status" role="status"></p>
+    <div class="chain-controls"><label>Chart measure<select id="daily-options-metric"><option value="oi">Open interest</option><option value="oi_change" selected>OI change</option><option value="oi_change_pct">OI change %</option></select></label>
+    <div class="legend"><span><i class="call-dot"></i>Call</span><span><i class="put-dot"></i>Put</span></div></div>
+    <div id="daily-options-chart" class="oi-chart"></div>
+    <details id="daily-options-table"><summary>All reported strikes and volumes</summary>
+      <div class="table-scroll"><table><thead><tr><th>Call OI</th><th>Δ OI</th><th>Δ %</th><th>Call volume</th><th>Strike · ₹</th><th>Put volume</th><th>Δ %</th><th>Δ OI</th><th>Put OI</th></tr></thead><tbody id="daily-options-rows"></tbody></table></div>
+    </details>
+  </dialog>
+  <dialog id="watch-dialog"><form id="watch-form"><div class="dialog-head"><div><div class="eyebrow">MANUAL RESEARCH LIST</div><h2>Edit watchlist</h2></div><button type="button" id="close-dialog" class="icon-button" aria-label="Close watchlist editor">×</button></div><p>Up to 20 stock symbols, separated by commas. Connected symbols are checked against the loaded F&O master.</p><label for="symbol-search">Find a stock</label><div class="search-row"><input id="symbol-search" list="instrument-list" autocomplete="off" placeholder="Search exchange symbols"><datalist id="instrument-list"></datalist><button id="add-symbol" type="button" class="button secondary">Add</button></div><label for="watch-input">Watchlist symbols</label><textarea id="watch-input" rows="4" placeholder="RELIANCE, CDSL"></textarea><p id="watch-feedback" class="form-feedback" role="status"></p><div class="dialog-actions"><button type="button" id="cancel-watch" class="button secondary">Cancel</button><button class="button primary" type="submit">Save watchlist</button></div></form></dialog>
+  <div id="toast" role="status" aria-live="polite" class="toast hidden"></div>
+</body>
+</html>

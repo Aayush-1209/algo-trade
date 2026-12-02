@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "indian-fo-intelligence"
+version = "0.4.0"
+description = "Local Indian stock F&O research dashboard and Kite market-data adapter"
+requires-python = ">=3.11"
+dependencies = ["kiteconnect==5.2.2", "fastapi>=0.115,<1", "uvicorn>=0.30,<1", "python-dotenv>=1,<2"]
+
+[project.optional-dependencies]
+dev = ["httpx>=0.27,<1"]
+
+[project.scripts]
+fo-intelligence = "fo_intelligence.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+fo_intelligence = ["web/*.html", "web/*.css", "web/*.js"]
