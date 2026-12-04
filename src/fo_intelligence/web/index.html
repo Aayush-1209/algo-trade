@@ -5,6 +5,8 @@
   <meta name="description" content="Explainable Indian stock futures and options research.">
   <title>F&O Intelligence — Research workspace</title>
   <script src="/assets/forward-paths.js" defer></script>
+  <script src="/assets/session-context.js" defer></script>
+  <link rel="stylesheet" href="/assets/oi-discovery.css"><script src="/assets/oi-discovery.js" defer></script>
   <link rel="stylesheet" href="/assets/level-research.css"><script src="/assets/level-research.js" defer></script>
   <link rel="stylesheet" href="/assets/app.css"><link rel="stylesheet" href="/assets/oi-range.css"><script src="/assets/oi-range.js" defer></script><link rel="stylesheet" href="/assets/paper-workspace.css"><script src="/assets/paper-workspace.js" defer></script><script src="/assets/app.js" defer></script>
 </head>
@@ -47,6 +49,7 @@
           <div id="watch-empty" class="empty"><h3>Start with your research watchlist</h3><p>Add up to 20 real stock symbols and connect Kite, or prepare a shortlist using imported evening data.</p><button class="button secondary" data-action="watchlist">Add stocks</button></div>
           <div id="watch-baseline" class="panel-foot">Futures changes use the same instrument and comparison period. Cash day % is shown separately.</div>
         </article>
+        <section id="oi-discovery-panel" class="panel" hidden></section>
         <article id="level-research-panel" class="panel level-panel" hidden>
           <div class="panel-head"><div><h2>OI approach &amp; reaction</h2><p>Follow a frozen nearby level through an approach, reaction or break. Research observations, not entry signals.</p></div><span class="small-tag">Saved minute by minute</span></div>
           <form id="level-filters" class="level-filters">

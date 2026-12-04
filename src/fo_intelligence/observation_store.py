@@ -16,6 +16,7 @@ from pathlib import Path
 from .feed import IST
 from .market import number, percent
 from .cold_archive import ColdArchive
+from .session_phases import observation_session
 
 
 def _time(value):
@@ -144,6 +145,14 @@ class ObservationStore:
         if kind == "EQ":
             result["session_open"] = number(record.get("session_open"), positive=True)
             result["previous_close"] = number(record.get("previous_close"), positive=True)
+        if "market_session" in record:
+            metadata = record["market_session"]
+            if not isinstance(metadata, dict):
+                raise ValueError("Invalid market-session metadata")
+            expected = observation_session(result, cash_cas_eligible=metadata.get("cash_cas_eligible"))
+            if metadata != expected:
+                raise ValueError("Market-session metadata differs from observation timestamps")
+            result["market_session"] = expected
         for name in ("scope_id", "continuity_id"):
             if result[name] is not None and (not isinstance(result[name], str) or len(result[name]) > 200):
                 raise ValueError("Invalid scope or continuity identifier")

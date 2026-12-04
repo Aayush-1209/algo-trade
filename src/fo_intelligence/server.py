@@ -28,6 +28,7 @@ from .paper_journal import JournalStore, JournalConflict, JournalNotFound, valid
 from .paper_evidence import capture_paper_evidence
 from .paper_sources import EventSources
 from .watch_research import WatchResearch
+from .discovery_service import DiscoveryService
 
 ORIGIN = "http://127.0.0.1:8765"
 
@@ -90,6 +91,8 @@ def create_app(root=None, mode=None, runtime=None):
     journal = JournalStore(root / "data" / "workspace.sqlite3", mode=runtime.mode)
     paper_sources = EventSources(runtime.radar_engine.path, mode=runtime.mode)
     watch_research = WatchResearch(root / "data" / "workspace.sqlite3", mode=runtime.mode)
+    discovery = DiscoveryService(root, mode=runtime.mode)
+    discovery_stopped = threading.Event()
     csrf = secrets.token_urlsafe(32)
     publication_lock = threading.Lock()
 
@@ -109,6 +112,25 @@ def create_app(root=None, mode=None, runtime=None):
                 runtime.use_late_monitoring(cohort)
 
     runtime.publication_callback = activate_today
+
+    def prepare_discovery(force=False):
+        result=discovery.refresh(force=force)
+        today=datetime.now(IST).date().isoformat()
+        active=discovery.status(today)
+        if active.get("report") and not active.get("stale"):
+            runtime.use_discovery(active["report"])
+        return result
+
+    def discovery_loop():
+        while not discovery_stopped.is_set():
+            try:
+                prepare_discovery()
+            except Exception:
+                # Independent preparation must not stop the original feed.
+                runtime.oi_encounter_status="Discovery preparation needs attention"
+            discovery_stopped.wait(60)
+
+    discovery_thread=threading.Thread(target=discovery_loop,daemon=True,name="oi-discovery-preparation")
 
     def run_and_publish(session, limit=15, preserve=False):
         result = research.scan_eod(session, limit=limit)
@@ -133,9 +155,12 @@ def create_app(root=None, mode=None, runtime=None):
     async def lifespan(app):
         runtime.start()
         job.start()
+        discovery_thread.start()
         try:
             yield
         finally:
+            discovery_stopped.set()
+            discovery_thread.join(timeout=10)
             job.close()
             try:
                 runtime.close()
@@ -194,7 +219,23 @@ def create_app(root=None, mode=None, runtime=None):
     def bootstrap():
         return {"csrf": csrf, "redirect_url": ORIGIN + "/kite/callback", "version": "0.4.0",
                 "features": {"late_monitoring": True, "paper_journal": True, "watch_research": True,
-                             "paper_event_links": True, "level_research": True}}
+                             "paper_event_links": True, "level_research": True, "oi_discovery": True}}
+
+    @app.get("/api/oi-discovery")
+    def oi_discovery_status(session: str | None = None):
+        try:
+            result=discovery.status(session)
+            result["monitoring"]=runtime.discovery_coverage()
+            result["active_session"]=result["monitoring"].get("active_session")
+            result["encounters"]=runtime.oi_encounters.report(session or datetime.now(IST).date().isoformat())
+            return result
+        except ValueError:
+            raise UserError("Choose a valid discovery session date.") from None
+
+    @app.post("/api/oi-discovery/refresh")
+    def refresh_oi_discovery():
+        prepare_discovery(force=True)
+        return oi_discovery_status()
 
     @app.get("/api/level-research")
     def level_research(session: str | None = None, symbol: str | None = None, episode: str | None = None,

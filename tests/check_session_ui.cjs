@@ -1,0 +1,15 @@
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),assert=require('node:assert/strict');
+const context={window:{}};vm.createContext(context);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/fo_intelligence/web/session-context.js'),'utf8'),context);
+const ui=context.window.SessionContext;
+const h={line:(label,value)=>`${label}: ${value}\n`,fmt:v=>v??'—',pct:v=>v==null?'—':`${v}%`,timeLabel:v=>v??'—'};
+assert.equal(ui.opening(null,h),'');
+assert.equal(ui.health(null,h),'');
+const late={first_observed_source_at:'09:32:00',first_observed_received_at:'09:32:02',first_observed_price:100,provider_session_open:100,opening_gap_pct:0,opening_minute_observed:false};
+assert.match(ui.opening(late,h),/Late start · opening path unobserved/);
+assert.match(ui.opening(late,h),/opening gap: 0%/);
+assert.match(ui.opening({...late,provider_session_open:null,opening_gap_pct:null},h),/Reported open · ₹: —/);
+assert.match(ui.opening({...late,opening_minute_observed:true},h),/not the first exchange tick/);
+assert.match(ui.opening({preopen_last:{}},h),/Indicative pre-open only/);
+assert.match(ui.health({cash:{phase:'closing_process'},derivatives:{phase:'continuous',continuous_end:'15:45'}},h),/Stock F&O continuous end · IST: 15:45/);
+console.log('Session and opening UI checks passed');

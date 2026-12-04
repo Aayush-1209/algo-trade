@@ -79,12 +79,13 @@ function render(data) {
   const waitingForQuotes = h.connected && h.expected > 0 && h.fresh === 0;
   const recovery = data.stream_recovery;
   const attention = recovery?.needs_attention === true;
-  const quietSession = recovery?.regular_session === false && data.authenticated;
+  const quietSession = (data.session_context?.recovery_expected ?? recovery?.regular_session) === false && data.authenticated;
   const streamStatus = waitingForQuotes ? "Connected · waiting for fresh quotes" : "Stream connected";
   $("feed-status").textContent=demo?"Synthetic demo":data.connecting?"Connecting":h.connected?streamStatus:data.authenticated?"Stream waiting":"Not connected";
   $("feed-status").className=`pill ${demo||waitingForQuotes?"warn":h.connected?"good":""}`;
   if (!demo && (attention || quietSession)) {
-    $("feed-status").textContent = attention ? "Feed stalled · check Data health" : "Outside monitored hours";
+    $("feed-status").textContent = attention ? "Feed stalled · check Data health" :
+      data.session_context?.cash?.phase === "preopen_indicative" ? "Indicative pre-open" : "Outside monitored hours";
     $("feed-status").className = attention ? "pill bad" : "pill";
   }
   $("connect").textContent=demo?"Demo mode":data.authenticated?"Disconnect Kite":data.connecting?"Connecting…":"Connect Kite ↗";
@@ -136,6 +137,8 @@ function renderDetail(data) {
   $("selected-quality").className=`pill ${q?.quality==="fresh"&&f?.quality==="fresh"?"good":""}`;
   const chain=row?.monitoring_chain;
   setHTML("selected-detail",`<div class="detail-prices"><div><span>CASH PRICE · ₹</span><strong>${fmt(q?.price)}</strong></div><div><span>FUTURES PRICE · ₹</span><strong>${fmt(f?.price)}</strong></div></div><div class="detail-stats">${line("Company",row?.company_name||"—")}${line("Futures expiry",row?.expiry||"—")}${line("Futures OI · source units",integer(f?.oi))}${line("Comparison baseline",c.baseline_time?`${timeLabel(c.baseline_time)} IST`:(c.baseline_type||"Unavailable"))}${line("Cash volume · today",integer(q?.volume))}${line("Monitored strike PCR",fmt(chain?.pcr))}${chain?.pcr==null&&chain?line("PCR status",chain.pcr_reason||"Incomplete / non-comparable observations"):""}${line("Cash quote age",quoteTiming(q))}${line("Futures quote age",quoteTiming(f))}${line("Futures exchange time · IST",timeLabel(f?.exchange_time))}${line("Futures/cash basis",pct(row?.basis_pct),tone(row?.basis_pct))}</div>`);
+  const opening = window.SessionContext?.opening(row?.opening_context,{line,fmt,pct,timeLabel});
+  if(opening) $("selected-detail").insertAdjacentHTML("beforeend",`<div class="detail-stats">${opening}</div>`);
 }
 function renderRadar(data) {
   const source=Array.isArray(data.radar)?data.radar:data.radar?.events||[];
@@ -244,6 +247,9 @@ function renderHealth(data) {
     line("Idle sleep protection", sleepLabels[data.sleep_guard] || "Unknown")
   ].join("") : "";
   setHTML("health-details",line("Source",data.mode==="demo"?"Synthetic fixture generator":"Kite Connect")+line("Authentication",data.mode==="demo"?"Not applicable":data.authenticated?"Verified":"Not connected")+line("Stream",h.connected?"Connected":"Disconnected / waiting")+line("Observed / subscribed",`${h.observed||0} / ${h.expected||0}`)+line("Fresh / subscribed",`${h.fresh||0} / ${h.expected||0}`)+line("Fresh quote limits","Exchange age ≤60s · receipt age ≤30s · up to 5s ahead")+line("Connections",integer(h.connections))+line("Rejected updates",integer(h.invalid))+line("Invalid exchange timestamps",integer(h.invalid_timestamps))+line("Out-of-order updates",integer(h.out_of_order))+line("Unmatched master entries",integer(data.unmatched_count))+line("Unmapped watchlist",(data.unmapped_watchlist||[]).join(", ")||"None")+line("Recorder status",storageText)+line("OI comparison recorder",data.oi_trial_storage||"Available after restart")+recorderDetails+coldDetails+recoveryDetails+line("Source units",data.units||"OI / volume in source units; reconciliation required"));
+  const phaseDetails=window.SessionContext?.health(data.session_context,{line,timeLabel});
+  if(phaseDetails) $("health-details").insertAdjacentHTML("beforeend",phaseDetails+
+    line("Opening recorder",data.opening_context_storage||"Unavailable"));
   setHTML("events",(data.events||[]).map(event=>{
     const stamp = new Date(event.time);
     const day = Number.isFinite(stamp.getTime()) ? stamp.toLocaleDateString("en-IN", {timeZone:"Asia/Kolkata",day:"numeric",month:"short"}) : "";

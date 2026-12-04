@@ -23,6 +23,10 @@ from .level_research import LevelResearch
 from .forward_paths import ForwardPaths, in_continuous_session
 from .power_guard import RecordingPowerGuard
 from .stream_recovery import StreamJournal, StreamRecovery
+from .session_phases import observation_session, stock_session_context
+from .opening_context import OpeningContext
+from .discovery_monitor import allocate
+from .oi_encounters import OIEncounters
 
 
 class UserError(ValueError):
@@ -81,6 +85,17 @@ class Runtime:
         self.level_research = LevelResearch(self.observations, root / "data" / "level_research.sqlite3",
                                             mode=self.mode, run_id=self.capture_session)
         self.forward_paths = ForwardPaths(root / "data", mode=self.mode)
+        self.opening_context = None
+        self.opening_context_status = "waiting for observations"
+        try:
+            self.opening_context = OpeningContext(root / "data" / "opening_context.sqlite3", mode=self.mode)
+        except Exception:
+            self.opening_context_status = "Opening recorder unavailable"
+        self.discovery_report = None
+        self.discovery_monitoring = {}
+        self.oi_encounters = OIEncounters(self.observations, root / "data" / "oi_encounters.sqlite3",
+                                         mode=self.mode, run_id=self.capture_session)
+        self.oi_encounter_status = "Waiting for a prepared discovery report"
         self.option_events = []
         self.window_cache = {}
         self.radar = []
@@ -143,9 +158,11 @@ class Runtime:
     def _check_stream(self):
         wall, now = datetime.now(IST), time.monotonic()
         with self.lock:
+            phases = stock_session_context(wall)
             open_session = (self.mode == "live" and self.authenticated and bool(self.tokens)
-                            and in_continuous_session(wall))
-            self.power_guard.update(open_session)
+                            and phases["recovery_expected"])
+            self.power_guard.update(self.mode == "live" and self.authenticated and bool(self.tokens)
+                                    and phases["capture_window"])
             guard = self.stream_recovery
             session = wall.date() if open_session and len(self.tokens) >= 2 else None
             if session and guard.armed_day == session and self.last_guard_poll is not None:
@@ -167,7 +184,7 @@ class Runtime:
                 guard.queued = False
                 now = time.monotonic()
                 if (generation != self.generation or ticker is not self.ticker or self.stopped.is_set()
-                        or len(self.tokens) < 2 or not in_continuous_session(datetime.now(IST))
+                        or len(self.tokens) < 2 or not stock_session_context(datetime.now(IST))["recovery_expected"]
                         or guard.action(now) != action):
                     return
                 if (action == "drop") != ticker.is_connected():
@@ -223,6 +240,8 @@ class Runtime:
                         kind=contract.kind if contract else "EQ", expiry=contract.expiry.isoformat() if contract else None,
                         strike=float(contract.strike) if contract else 0, lot_size=contract.lot_size if contract else 1,
                         continuity_id=self._continuity_id(quote)))
+                    records[-1]["market_session"] = observation_session(
+                        records[-1], cash_cas_eligible=name in self.stock_set if not contract else None)
                     if contract and contract.kind == "FUT":
                         identities[name] = contract
         written = self.observations.record(records)
@@ -232,6 +251,18 @@ class Runtime:
             if written:
                 self.archive_status["last_write"] = captured_at
         self.forward_paths.capture(records)
+        try:
+            if self.opening_context is not None:
+                self.opening_context.capture(records)
+                self.opening_context_status = "recording sampled opening context"
+        except Exception:
+            # Opening research cannot interrupt market recording or legacy alerts.
+            self.opening_context_status = "Opening recorder unavailable"
+        try:
+            self.oi_encounters.evaluate()
+            self.oi_encounter_status = "Observing completed cash minutes"
+        except Exception:
+            self.oi_encounter_status = "OI encounter research unavailable"
         cash_continuity = {r["symbol"]: r["continuity_id"] for r in records if r["kind"] == "EQ"}
         try:
             self.level_research.evaluate(baskets, {s:c for s,c in cash_continuity.items() if s in self.watchlist})
@@ -513,7 +544,37 @@ class Runtime:
                 strikes = sorted({c.strike for c in options}, key=lambda strike: (abs(float(strike) - quote["price"]), strike))[:11]
                 self.chain_contracts = [c for c in options if c.strike in strikes]
             tokens.extend(c.token for c in self.chain_contracts)
+        tokens, self.discovery_monitoring = allocate(
+            self.discovery_report, self.universe, tokens, quotes, today.isoformat(),
+            priority_symbols=self.manual_watchlist+self.publication_symbols)
         self._set_tokens(tokens)
+
+    def use_discovery(self, report):
+        """Activate today's independent cohort without replacing lists or pins."""
+        now=datetime.now(IST)
+        cash_policy=stock_session_context(now)["cash"]
+        if (self.mode != "live" or not report or report.get("target_session") != now.date().isoformat()
+                or not cash_policy.get("continuous_end")
+                or now >= datetime.fromisoformat(cash_policy["continuous_end"])):
+            return
+        with self.lock:
+            if self.discovery_report and self.discovery_report.get("id")==report.get("id"):
+                return
+        self.oi_encounters.install(report,now.isoformat())
+        with self.lock:
+            self.discovery_report=report
+            self._configure_selection()
+
+    def discovery_coverage(self):
+        with self.lock:
+            result=dict(self.discovery_monitoring)
+            quotes=self.book.snapshot()["quotes"]
+            result["quotes"]={symbol:quotes.get(self.universe.equities.get(symbol))
+                              for symbol in result.get("cash_symbols",[])} if self.universe else {}
+            result["observer_status"]=self.oi_encounter_status
+            result["active_report_id"]=(self.discovery_report or {}).get("id")
+            result["active_session"]=(self.discovery_report or {}).get("target_session")
+            return result
 
     def set_watchlist(self, values):
         names = clean_watchlist(values)
@@ -597,13 +658,22 @@ class Runtime:
             reactor.callFromThread(ticker.close)
 
     def snapshot(self):
+        as_of = datetime.now(IST)
+        with self.lock:
+            opening_symbols = self.watchlist[:]
+        openings = {}
+        try:
+            if self.opening_context is not None:
+                openings = self.opening_context.summary(as_of.date().isoformat(), opening_symbols)
+        except Exception:
+            self.opening_context_status = "Opening recorder unavailable"
         with self.lock:
             book = self.book.snapshot()
             quotes = book.pop("quotes")
             rows = []
             visible_windows = {}
-            as_of = datetime.now(IST)
             today = as_of.date()
+            session_context = stock_session_context(as_of)
             for name in self.watchlist:
                 equity = quotes.get(self.universe.equities.get(name)) if self.universe else None
                 futures = sorted((c for c in self.by_stock.get(name, []) if c.kind == "FUT" and c.expiry >= today), key=lambda c: c.expiry)
@@ -621,6 +691,7 @@ class Runtime:
                 chain_status = summarize_chain(monitored, quotes, monitor_count)
                 visible_windows[name] = self._current_windows(contract, future, self.window_cache.get(name, {}), as_of)
                 rows.append({"symbol": name, "company_name": self.universe.company_names.get(name, name) if self.universe else name,
+                             "opening_context": openings.get(name),
                              "equity": equity, "future": future, "windows": visible_windows[name],
                              "monitoring_chain": {k: v for k, v in chain_status.items() if k != "rows"},
                              "future_identity": contract.identity if contract else None,
@@ -652,8 +723,10 @@ class Runtime:
                     "cold_storage": dict(self.observations.cold_status),
                     "oi_trial_storage": self.option_radar.trials.status,
                     "level_research_storage": self.level_research.status,
+                    "opening_context_storage": self.opening_context_status,
+                    "session_context": session_context,
                     "stream_recovery": dict(self.stream_recovery.snapshot(time.monotonic()),
-                                            regular_session=in_continuous_session(as_of)),
+                                            regular_session=session_context["recovery_expected"]),
                     "sleep_guard": self.power_guard.status,
                     "publication": self.publication,
                     "late_monitoring": self.late_monitoring,

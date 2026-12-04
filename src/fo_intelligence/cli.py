@@ -5,6 +5,7 @@ import getpass
 import importlib.metadata
 import logging
 import os
+import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -19,6 +20,14 @@ def parser():
     commands = result.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor", help="Check local prerequisites without contacting Kite")
     commands.add_parser("scan-demo", help="Run a synthetic evening screen and save its audit record locally")
+    discovery = commands.add_parser("oi-discovery", help="Preview independent OI discovery from saved daily imports")
+    discovery_source = discovery.add_mutually_exclusive_group(required=True)
+    discovery_source.add_argument("--target", metavar="YYYY-MM-DD")
+    discovery_source.add_argument("--replay", metavar="RUN_ID", help="Reproduce one saved discovery run from its frozen imports")
+    discovery.add_argument("--as-of", help="Timezone-aware information cutoff; defaults to now")
+    discovery.add_argument("--assessment", type=Path, help="Reviewed source units/inventory evidence bound to the exact dataset")
+    discovery.add_argument("--output", type=Path, help="New JSON report path; existing files are not overwritten")
+    discovery.add_argument("--save", action="store_true", help="Append the immutable discovery report to local SQLite")
     archive = commands.add_parser("archive-recordings", help="Preserve, verify or recover sampled recording history locally")
     archive.add_argument("--action", choices=("snapshot", "verify", "restore"), default="snapshot")
     archive.add_argument("--mode", choices=("live", "demo"), default="live")
@@ -45,6 +54,13 @@ def parser():
 
 def main(argv=None):
     args = parser().parse_args(argv)
+    if args.command == "oi-discovery":
+        from .oi_discovery import main as discovery_main
+        try:
+            return discovery_main(args, Path.cwd())
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            print(f"Discovery stopped: {exc}", file=sys.stderr)
+            return 1
     if args.command == "archive-recordings":
         from .archive_commands import main as archive_main
         return archive_main(args, Path.cwd())

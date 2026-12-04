@@ -38,6 +38,19 @@ class ObservationTests(unittest.TestCase):
     def result(self, minutes=5, current=5, **kwargs):
         return self.store.comparison(IDENTITY, minutes, START + timedelta(minutes=current), **kwargs)
 
+    def test_optional_phase_tag_survives_storage_and_cannot_mislabel_source(self):
+        from fo_intelligence.session_phases import observation_session
+        tagged=record(exchange_time="2026-12-07T15:35:00+05:30",received_at="2026-12-07T15:35:01+05:30")
+        tagged["market_session"]=observation_session(tagged)
+        self.assertEqual(self.store.record([tagged]),1)
+        saved=self.store.history(IDENTITY,session="2026-12-07")[0]
+        self.assertEqual(saved["market_session"]["source_phase"],"continuous")
+        invalid=dict(tagged,market_session=dict(tagged["market_session"],source_phase="closing_process"))
+        self.assertEqual(self.store.record([invalid]),0)
+        legacy=record()
+        self.assertEqual(self.store.record([legacy]),1)
+        self.assertNotIn("market_session",self.store.history(IDENTITY,session="2026-11-06")[0])
+
     def test_roundtrip_window_changes_survive_restart(self):
         self.store.record([record(i) for i in range(31)])
         self.store = ObservationStore(self.path)

@@ -1,6 +1,22 @@
 # Development status and continuation
 
-Updated 2 December 2026. This is the portable project handoff. Private account data, trade reviews, raw conversations and the original machine's detailed `CONTINUATION.md` are intentionally local and excluded from Git.
+Updated 3 December 2026. This is the portable project handoff. Private account data, trade reviews, raw conversations and the original machine's detailed `CONTINUATION.md` are intentionally local and excluded from Git.
+
+## Latest implementation — 3 December: offline OI discovery foundation
+
+The user has now authorized implementation. Added `oi_discovery.py`, `session_phases.py`, and the `oi-discovery` CLI command. See [usage and current limits](OI-DISCOVERY.md). Discovery reads raw prior-session option imports independently of momentum ranking, freezes all positive levels, selects one expiry, preserves source/receipt cutoffs and supports immutable save/replay. Strict normalized CE+PE and cash-liquidity gates require an explicit dataset-bound source assessment; unverified inputs remain provisional. No watchlist, broker session or recording is changed by a preview.
+
+Effective-dated phase policies are attached to new reports. Legacy capture and v1 historical outcome clocks have not been migrated; changing their common helper would alter replay semantics. The independent live OI-unit comparison and complete-expiry assessment remain pending. P0/P1 are therefore a foundation with explicit source-validation limits, not fully accepted live discovery. P2–P6 remain unimplemented.
+
+Validation: **317 Python tests passed**, including 16 discovery tests and four phase-policy tests. Dependency checks, `app.js` syntax and CLI help passed. The initial full run stalled in Windows loopback creation; after granting local-network access, the complete suite passed in 47 seconds. Existing TestClient deprecation and socket ResourceWarnings remain. No live restart or deployment is needed for this offline command. Next: finish independent source-unit/inventory assessment and the versioned live phase migration before P2 monitoring integration.
+
+## Planning milestone — 3 December
+
+The user requested analysis and a handoff, not implementation. Read [the opening OI discovery plan](OI-DISCOVERY-IMPLEMENTATION-PLAN.md) and [the reusable model prompt](OI-DISCOVERY-MODEL-PROMPT.md). These specify a separate liquid-stock pool with combined CE+PE OI strictly greater than 1,000,000 for one expiry; frozen prior-close levels; opening context; broad discovery; persistent cross/retest encounters; all-event outcomes; and exact-contract paper quote paths. Proposed settings are research defaults, not validated trading thresholds.
+
+Read-only checks observed the v1 recorder persisting real-session sequences. Full opening coverage was not available for the inspected examples. Controlled reconnect/lock acceptance and profitability validation remain unfinished. No application source, strategy settings, broker session or live records were changed during this planning milestone.
+
+The immediate implementation order is **P0 units/completeness/effective-dated session phases, then P1 offline discovery**, followed by P2 live coverage/opening, P3 encounters/bursts, P4 outcomes/UI, P5 option paper paths and P6 validation. This refines the earlier order below. Preserve v1 and existing watchlists/ranking as comparison baselines. Verify official phase changes effective 7 December 2026 before extending session outcomes.
 
 ## Implemented
 

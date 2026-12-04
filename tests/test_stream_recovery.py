@@ -149,3 +149,33 @@ class StreamRecoveryTests(unittest.TestCase):
         self.app.capture_observations = stop_after_first_pass
         self.app._observation_loop()
         self.assertEqual([c.args[0] for c in self.app.power_guard.update.call_args_list][-2:], [True, False])
+
+    def test_recovery_stays_armed_through_derivative_close_and_rechecks_boundary(self):
+        for day,end in [(4,40),(7,45)]:
+            with self.subTest(day=day):
+                self.app.stream_recovery=StreamRecovery()
+                self.app.last_guard_poll=None
+                self.queue.clear()
+                self.start=datetime(2026,12,day,15,end-2,tzinfo=IST)
+                self.advance(0)
+                self.ws.on_connect(self.ws,None)
+                self.poll(0)
+                self.poll(60)
+                self.poll(91)
+                self.assertEqual(len(self.queue),1)
+                self.app.power_guard.update.assert_called_with(True)
+                # A queued reconnect must not run after the segment closes.
+                self.advance(120)
+                self.queue.pop()()
+                self.ws.ws.dropConnection.assert_not_called()
+                self.app._check_stream()
+                self.assertIsNone(self.app.stream_recovery.armed_day)
+                self.app.power_guard.update.assert_called_with(False)
+
+    def test_preopen_keeps_recorder_awake_without_recycling_a_quiet_auction(self):
+        self.start=datetime(2026,12,7,9,0,tzinfo=IST)
+        self.poll(0)
+        self.poll(120)
+        self.assertEqual(self.queue,[])
+        self.assertIsNone(self.app.stream_recovery.armed_day)
+        self.app.power_guard.update.assert_called_with(True)
