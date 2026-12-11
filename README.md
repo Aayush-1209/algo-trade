@@ -4,6 +4,8 @@ A local Indian stock futures and options research app. It screens completed trad
 
 See [Daily workflow](docs/DAILY-WORKFLOW.md) for the morning and evening routine, forward records and shutdown instructions.
 
+**OI opportunities:** Today's watchlist also prepares a separate pool from saved Bhavcopies automatically. It retains large call/put references throughout the session, records approaches, contacts, rejections, breaks and retests, and follows sampled cash outcomes. **My OI-rejection pattern** filters confirmed call-level downward reactions or put-level bounces with positive comparable five-minute OI change. Qualification and monitoring activation are shown separately. No discovery terminal commands are needed; read [the dashboard workflow and current limits](docs/OI-DISCOVERY.md).
+
 ## Start and view real data
 
 1. Clone this repository and open its folder. Install Python 3.11, then run `Setup.cmd`. It creates `.venv`, installs the pinned dependencies and creates a local `.env` from the blank template. Node.js is needed only for JavaScript development checks.

@@ -1,6 +1,36 @@
 # Development status and continuation
 
-Updated 3 December 2026. This is the portable project handoff. Private account data, trade reviews, raw conversations and the original machine's detailed `CONTINUATION.md` are intentionally local and excluded from Git.
+Updated 11 December 2026. This is the portable project handoff. Private account data, trade reviews, raw conversations and the original machine's detailed `CONTINUATION.md` are intentionally local and excluded from Git.
+
+## Current repair — discovery activation and strategy context
+
+Real daily-import reports serialize strike prices as canonical decimal strings. The encounter installer accepted only numbers, so it rejected every real prepared report even though isolated numeric fixtures passed. The correction validates decimal identity agreement and converts only the observer's level; immutable source reports and hashes remain unchanged. Cross-module tests now use the actual discovery builder and saved-report shape through runtime activation/subscription allocation.
+
+Activation failure is now tracked separately from the observer's minute-processing status. A periodic evaluation must never erase an activation error or imply broad monitoring is working with zero installed parents. The dashboard distinguishes current-session inactive monitoring from historical reports.
+
+The user's pattern is a call-level downward rejection or put-level upward bounce with comparable positive five-minute same-contract OI change. A separate `oi-reaction-context-1` classification records that context at confirmation without changing detector thresholds, rewriting old alerts, or using future outcomes. It requires observed contact and preserves source qualification. A match is a research observation, not proof of option selling, executable liquidity or profitable entry.
+
+Final verification on 11 December passed **438 Python tests**, all five JavaScript harnesses, seven browser-script syntax checks and `pip check`. The earlier activation-only repair passed 428 tests on 10 December. On 11 December, live API, browser and read-only SQLite checks confirmed automatic activation and durable events from the first completed regular-session minutes. Monitoring coverage and qualification are displayed separately. This verifies capture and activation, not a profitable strategy or every sleep/reconnect scenario. The earlier 417-test suite lacked the real-format integration regression and did not establish working automatic activation.
+
+## 11 December follow-up: visibility, liquidity and retained references
+
+- Full-session SQL pattern filtering precedes pagination; matching events can no longer be hidden behind the newest 200 routine observations. A partial index supports saved classification lookup. Old unclassified events remain unchanged.
+- Subscription allocation follows actual installed immutable references after report replacement/restart, even when a newer pre-open report changes its preferred strikes. Manual pins retain priority.
+- `oi_candidate_filter.py` screens fresh Kite quantity in one expiry plus assessed 20-session INR cash turnover. A sampled partial sum above 10 lakh proves the observed floor; no full total or file certification is invented. The current watchlist view hides failing/unavailable candidates while preserving saved pins and research recordings. New encounter events freeze the screen evidence available at confirmation.
+- Separate top-three call/put proximity cards surface stocks within 1% before a confirmed reaction. These are watch candidates, not order signals. Historical pattern matches remain accessible after price moves away.
+- The 11 December additions were activated on port 8765 during market hours. Kite was reconnected and Chrome verified full-session pattern history, the live liquidity/OI screen and nearby call/put cards. A capture restart is an explicit continuity break; no missing interval was reconstructed. At the final evening handoff the app was no longer running and its Chrome tab was closed; the next normal Start.cmd launch loads these changes.
+
+## Current milestone — automatic discovery and persistent encounters
+
+The user explicitly requires a dashboard workflow, not terminal commands to prepare or activate discovery. New work is now connected through `DiscoveryService`, `/api/oi-discovery`, a background preparation worker, a bounded shared subscription allocator and the `OI opportunities` panel. The worker prepares from saved imports at startup and after import/scan notifications; pending lists activate on their target session. This cohort is separate from the momentum shortlist and manual favourites.
+
+`oi-discovery-2` fixes missing-declared-expiry/symbol completeness, local reference qualification and misleading historical cutoff labels. Original v1 replay is preserved. INR turnover can be assessed automatically only against all 20 checksum-matched official cached file pairs. OI units and independent complete-expiry inventory remain unverified; these candidates remain **provisional research observations**, not a certified >10-lakh liquid-option pool. No manual JSON assessment is required to inspect the dashboard.
+
+`stock-fo-live-phases-1` applies dated live recovery/sleep monitoring and source/receipt phase metadata, including the 7 December CAS changes. `opening-context-1` persists provider-reported open separately from the first captured continuous cash sample and explicitly marks late starts. Legacy alert/outcome clocks remain unchanged. `oi_encounters.py` adds persistent references, opening relation, price encounters, separate OI changes/bursts and sampled cash outcomes. Crosses do not delete the reference; continuity gaps interrupt a sequence. Exact option execution/P&L remains separate and unimplemented for this cohort.
+
+The earlier interrupted integration work and UI are now verified with the real-format regression above. The initial retention-boundary error was confined to a test fixture and corrected without changing retention. Existing source had been committed as `cddb19c` between resumed sessions; preserve that history. Never reset it to an earlier handoff.
+
+Remaining priorities: independent OI-unit/inventory assessment; measured live acceptance under load/reconnect; option liquidity and exact-contract bid/ask paper paths; additional horizons and independent controls/holdout evaluation. A functioning observer does not establish a profitable edge. Read [recommendations review](RECOMMENDATIONS-REVIEW.md) for the accepted/deferred Opus suggestions.
 
 ## Latest implementation — 3 December: offline OI discovery foundation
 
@@ -45,10 +75,10 @@ All durable state is local under `data/`, with manual monitoring pins in `runtim
 
 ## Next implementation order
 
-1. Verify the new recorder during a real regular session: stage progression, SQLite writes, missing-data handling, reconnect/lock recovery and retained history. Keep the protocol fixed while collecting evidence.
+1. Extend the observed live activation/SQLite acceptance to a full-session coverage audit and sleep/reconnect recovery. Keep the protocol fixed while collecting evidence. Independently establish source OI units and complete-expiry inventory before calling the provisional pool a certified greater-than-10-lakh filter.
 2. Add exact-contract bid/ask paths to manual paper decisions, with quote availability, source/receipt cutoffs, expiry/lot continuity, spreads/costs and sampled excursions. Manual fills remain separate. Partial exits need a position ledger.
 3. Build aggregate level-sequence comparisons with overlap suppression, session-weighted summaries, coverage denominators and a reserved future validation period. Do not promote thresholds based on in-sample results alone.
-4. Add a separately labelled evening nearby-concentration research ranking over the eligible F&O universe; preserve the existing momentum/liquidity shortlist and independent controls. Current live level research covers monitored stocks only.
+4. Evaluate the new broad OI cohort separately from the legacy watchlist-only level tracker. The independent cohort, frozen references and dashboard encounters are implemented; executable-liquidity qualification and independent comparison/holdout research remain pending. Preserve the existing momentum/liquidity shortlist and controls.
 5. Add predeclared stop/target/time-exit experiments, optional paper links to these new sequences and broader discovery only after data quality is measured.
 6. Complete point-in-time membership/lot history and verify the next exchange calendar year before using it. Current calendar support is 2026.
 

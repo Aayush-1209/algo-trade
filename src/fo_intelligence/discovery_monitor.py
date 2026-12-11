@@ -28,7 +28,8 @@ def selected_levels(candidate):
     return selected
 
 
-def allocate(report, universe, required_tokens, quotes, session, *, priority_symbols=(), limit=3000):
+def allocate(report, universe, required_tokens, quotes, session, *, priority_symbols=(), limit=3000,
+             installed_references=None):
     """Reserve existing pins/detail subscriptions first; expose every budget miss.
 
     Provisional candidates may collect evidence; allocation is not a claim of
@@ -40,12 +41,27 @@ def allocate(report, universe, required_tokens, quotes, session, *, priority_sym
     if not report or report.get("target_session")!=session or not universe:
         return tokens,status
     candidates=[r for r in report.get("results",[]) if r.get("status")!="excluded"]
+    references = None
+    if installed_references is not None:
+        # A newer pre-open report may change its selected strikes or exclude a
+        # stock. The encounter recorder retains its already-frozen parents, so
+        # subscription selection must follow those parents, not the new ranks.
+        references = {}
+        for parent in installed_references:
+            if parent["session"] == session:
+                references.setdefault(parent["symbol"], []).append(
+                    dict(identity=parent["identity"], strike=parent["level"]))
+        source = {r["symbol"]: r for r in report.get("results", [])}
+        candidates = [dict(symbol=symbol, previous_close=source.get(symbol, {}).get("previous_close"))
+                      for symbol in references]
+    def refs_for(row):
+        return references[row["symbol"]] if references is not None else selected_levels(row)
     contracts={c.identity:c for c in universe.contracts if c.expiry>=date.fromisoformat(session)}
     priority={s:i for i,s in enumerate(priority_symbols)}
     def distance(row):
         q=quotes.get(universe.equities.get(row["symbol"])) or {}
         price=q.get("price") if q.get("quality")=="fresh" else row.get("previous_close")
-        return min((abs(price/float(r["strike"])-1) for r in selected_levels(row)),default=float("inf")) if price else float("inf")
+        return min((abs(price/float(r["strike"])-1) for r in refs_for(row)),default=float("inf")) if price else float("inf")
     candidates.sort(key=lambda r:(priority.get(r["symbol"],len(priority)),distance(r),r["symbol"]))
     # Broad cash discovery does not displace existing user subscriptions.
     for row in candidates:
@@ -62,7 +78,7 @@ def allocate(report, universe, required_tokens, quotes, session, *, priority_sym
     for row in candidates:
         symbol=row["symbol"]
         if symbol not in status["cash_symbols"]: continue
-        refs=selected_levels(row)
+        refs=refs_for(row)
         mapped=[contracts.get(r["identity"]) for r in refs]
         if not refs or not all(mapped):
             if refs and symbol not in status["unmapped"]: status["unmapped"].append(symbol)

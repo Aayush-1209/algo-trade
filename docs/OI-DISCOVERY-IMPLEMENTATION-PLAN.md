@@ -4,6 +4,8 @@ Planning date: **3 December 2026, IST**. This specification was initially planni
 
 ## 1. The user’s actual strategy
 
+**Implementation update, 10 December:** this is the original specification. Automatic preparation, live phase/opening metadata, bounded broad subscriptions, all-day encounters, sampled cash outcomes and UI have since been implemented. Read [development status](DEVELOPMENT.md) for the strike-format activation repair, verification and remaining source/option-path/validation work; the older P2–P6 status in the planning introduction is historical.
+
 Find a liquid stock with substantial option OI concentrated at meaningful prices. Observe where it opens relative to those prices. Keep watching as it approaches, touches, briefly crosses, rejects, breaks or retests a level. Combine that price behaviour with changes in call and put OI. The user may then buy an ATM option for a short directional move. The desired product is an explainable discovery and research assistant; a profitable option strategy has not yet been established.
 
 The key example is a stock opening at 480 with a significant call level at 500. Keep 500 in the day’s level inventory even when price is far away. If price later reaches 500, briefly moves above it and turns down, record that sequence. If it continues up or retests from above and holds, record that alternative as well. A high-OI call strike is a candidate reference level, not guaranteed resistance.

@@ -102,14 +102,17 @@ function render(data) {
   renderActive(data);
 }
 function renderActive(data) {
-  if(view==="overview") { renderWatch(data); renderDetail(data); renderRadar(data); PaperWorkspace.refreshBoard(); LevelResearch.update(data); }
+  if(view==="overview") { renderWatch(data); renderDetail(data); renderRadar(data); PaperWorkspace.refreshBoard(); LevelResearch.update(data); window.OIDiscovery?.update(data); }
   if(view==="options") { renderChain(data); renderPCR(data); oiReplay.sync(data); }
   if(view==="health") renderHealth(data);
   if(view==="forward" && $("forward-session").value) refreshPaths($("forward-session").value);
   if(view==="research") { renderSchedule(); renderLateActivation(); }
 }
 function renderWatch(data) {
-  const rows=PaperWorkspace.sort(data.rows||[]); $("watch-empty").classList.toggle("hidden",rows.length>0);
+  const screened=data.mode==='live'&&data.candidate_filters&&typeof data.candidate_filters==='object';
+  const sourceRows=data.rows||[], rows=PaperWorkspace.sort(screened?sourceRows.filter(row=>data.candidate_filters[row.symbol]?.status==='passed'):sourceRows);
+  $("watch-empty").classList.toggle("hidden",rows.length>0);
+  if($("watch-filter-status"))$("watch-filter-status").textContent=screened?`${rows.length} of ${sourceRows.length} saved stocks pass the current screen: 20-session average cash turnover ≥ ₹10 crore and observed same-expiry Kite option OI > 10 lakh quantity. ${sourceRows.length-rows.length} are below the screen or awaiting fresh evidence. Saved favourites and recordings are retained. Option spread/depth is not assessed by this stock screen.`:'';
   setHTML("watch-rows",rows.map(row=>{
     const q=row.equity,f=row.future,c=comparison(row),quality=pairQuality(q,f), valid=c.available!==false;
     const timing=`Cash · ${quoteTiming(q)}\nFutures · ${quoteTiming(f)}`;
@@ -580,7 +583,7 @@ $("forward-session").addEventListener("change", () => { renderForward(); refresh
 $("path-basis").addEventListener("change", renderPathStudy);
 $("forward-refresh").addEventListener("click", loadForward);
 
-async function start(){try{const bootstrap=await api("/api/bootstrap");csrf=bootstrap.csrf;LevelResearch.init(bootstrap.features,{api,escape:escapeHTML,fmt,integer,signed,pct});await PaperWorkspace.init(bootstrap.features,{api,escape:escapeHTML,fmt,integer,signed,pct,toast,navigate,rerender:()=>{if(state)renderActive(state);if(researchRun)renderResearch();}});await refresh();}catch{$("connection-error").textContent="Cannot reach the local application. Start the server and refresh this page.";$("connection-error").classList.remove("hidden");return;}async function poll(){await refresh();setTimeout(poll,2000);}setTimeout(poll,2000);}
+async function start(){try{const bootstrap=await api("/api/bootstrap");csrf=bootstrap.csrf;LevelResearch.init(bootstrap.features,{api,escape:escapeHTML,fmt,integer,signed,pct});window.OIDiscovery?.init(bootstrap.features,{api,escapeHTML,fmt,integer,pct,timeLabel});await PaperWorkspace.init(bootstrap.features,{api,escape:escapeHTML,fmt,integer,signed,pct,toast,navigate,rerender:()=>{if(state)renderActive(state);if(researchRun)renderResearch();}});await refresh();}catch{$("connection-error").textContent="Cannot reach the local application. Start the server and refresh this page.";$("connection-error").classList.remove("hidden");return;}async function poll(){await refresh();setTimeout(poll,2000);}setTimeout(poll,2000);}
 let btRequest=0, btRun=null;
 const btPageSize=100;
 const fractionAsPercent=value=>numeric(value)?fmt(Number(value)*100,1)+"%":"—";

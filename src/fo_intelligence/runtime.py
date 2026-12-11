@@ -27,6 +27,7 @@ from .session_phases import observation_session, stock_session_context
 from .opening_context import OpeningContext
 from .discovery_monitor import allocate
 from .oi_encounters import OIEncounters
+from .oi_candidate_filter import screen_candidates
 
 
 class UserError(ValueError):
@@ -92,7 +93,11 @@ class Runtime:
         except Exception:
             self.opening_context_status = "Opening recorder unavailable"
         self.discovery_report = None
+        self.discovery_references = ()
+        self.discovery_activation_lock = threading.Lock()
         self.discovery_monitoring = {}
+        self.discovery_activation = dict(state="waiting", report_id=None, target_session=None,
+                                         checked_at=None, reason="Waiting for today's prepared discovery report")
         self.oi_encounters = OIEncounters(self.observations, root / "data" / "oi_encounters.sqlite3",
                                          mode=self.mode, run_id=self.capture_session)
         self.oi_encounter_status = "Waiting for a prepared discovery report"
@@ -225,6 +230,7 @@ class Runtime:
             records = []
             identities = {}
             generation = self.generation
+            candidate_filters = screen_candidates(self.discovery_report, self.universe, book["quotes"], datetime.now(IST)) if self.mode == "live" else {}
             if self.universe:
                 contracts = {c.token: c for c in self.universe.contracts}
                 equities = {token: name for name, token in self.universe.equities.items()}
@@ -259,7 +265,7 @@ class Runtime:
             # Opening research cannot interrupt market recording or legacy alerts.
             self.opening_context_status = "Opening recorder unavailable"
         try:
-            self.oi_encounters.evaluate()
+            self.oi_encounters.evaluate(candidate_filters=candidate_filters)
             self.oi_encounter_status = "Observing completed cash minutes"
         except Exception:
             self.oi_encounter_status = "OI encounter research unavailable"
@@ -508,6 +514,9 @@ class Runtime:
         if not self.universe:
             return
         today = datetime.now(IST).date()
+        if self.discovery_report and self.discovery_report.get("target_session") != today.isoformat():
+            self.discovery_report = None
+            self.discovery_references = ()
         valid = [name for name in self.watchlist if name in self.stock_set]
         self.monitoring_contracts = {name: contracts for name, contracts in self.monitoring_contracts.items()
                                     if name in valid and contracts and contracts[0].expiry >= today}
@@ -546,24 +555,72 @@ class Runtime:
             tokens.extend(c.token for c in self.chain_contracts)
         tokens, self.discovery_monitoring = allocate(
             self.discovery_report, self.universe, tokens, quotes, today.isoformat(),
-            priority_symbols=self.manual_watchlist+self.publication_symbols)
+            priority_symbols=self.manual_watchlist+self.publication_symbols,
+            installed_references=self.discovery_references)
         self._set_tokens(tokens)
 
     def use_discovery(self, report):
         """Activate today's independent cohort without replacing lists or pins."""
+        # Preparation and a manual refresh may race. Keep install/read/cache
+        # publication in order without blocking quote callbacks on SQLite IO.
+        with self.discovery_activation_lock:
+            return self._use_discovery(report)
+
+    def _use_discovery(self, report):
         now=datetime.now(IST)
         cash_policy=stock_session_context(now)["cash"]
         if (self.mode != "live" or not report or report.get("target_session") != now.date().isoformat()
-                or not cash_policy.get("continuous_end")
-                or now >= datetime.fromisoformat(cash_policy["continuous_end"])):
-            return
+                or not cash_policy.get("continuous_end")):
+            return False
+        if now >= datetime.fromisoformat(cash_policy["continuous_end"]):
+            self._discovery_activation("session_closed", report, "Cash session ended; new references will not be activated today")
+            return False
         with self.lock:
             if self.discovery_report and self.discovery_report.get("id")==report.get("id"):
-                return
-        self.oi_encounters.install(report,now.isoformat())
+                self._discovery_activation("active", report, "Frozen references installed; subscriptions follow available capacity")
+                return True
+        try:
+            self.oi_encounters.install(report,now.isoformat())
+            installed = self.oi_encounters.report(report["target_session"], limit=1)
+            parents = installed.get("parents", [])
+            if installed.get("parent_count") != len(parents):
+                raise ValueError("Installed discovery references are unavailable")
+            references = tuple({key: parent[key] for key in ("session", "symbol", "identity", "level")}
+                               for parent in parents)
+        except Exception:
+            # Do not expose arbitrary database/provider exception text. This
+            # state is independent of the per-minute observer status, which can
+            # legitimately say it is evaluating even with no installed parents.
+            self._discovery_activation("failed", report, "Discovery references could not be installed; broad OI monitoring is inactive. The app will retry automatically.")
+            return False
         with self.lock:
+            previous = self.discovery_report, self.discovery_references
             self.discovery_report=report
-            self._configure_selection()
+            self.discovery_references=references
+            try:
+                self._configure_selection()
+            except Exception:
+                self.discovery_report, self.discovery_references = previous
+                self._discovery_activation("failed", report, "Discovery subscriptions could not be configured. The app will retry automatically.")
+                return False
+            self._discovery_activation("active", report, "Frozen references installed; subscriptions follow available capacity")
+        return True
+
+    def _discovery_activation(self, state, report, reason):
+        with self.lock:
+            changed = (self.discovery_activation.get("state"), self.discovery_activation.get("report_id")) != (state, (report or {}).get("id"))
+            self.discovery_activation = dict(state=state, report_id=(report or {}).get("id"),
+                                             target_session=(report or {}).get("target_session"),
+                                             checked_at=datetime.now(IST).isoformat(), reason=reason)
+            if changed and state == "failed":
+                self._record("OI discovery activation needs attention", reason)
+
+    def discovery_preparation_failed(self):
+        with self.lock:
+            # A later preparation failure must not imply an already installed
+            # cohort stopped recording. Status remains separate from capture.
+            if not self.discovery_report:
+                self._discovery_activation("failed", None, "Discovery preparation could not complete; broad OI monitoring is inactive. The app will retry automatically.")
 
     def discovery_coverage(self):
         with self.lock:
@@ -572,8 +629,10 @@ class Runtime:
             result["quotes"]={symbol:quotes.get(self.universe.equities.get(symbol))
                               for symbol in result.get("cash_symbols",[])} if self.universe else {}
             result["observer_status"]=self.oi_encounter_status
+            result["activation"]=dict(self.discovery_activation)
             result["active_report_id"]=(self.discovery_report or {}).get("id")
             result["active_session"]=(self.discovery_report or {}).get("target_session")
+            result["candidate_filters"]=screen_candidates(self.discovery_report, self.universe, quotes, datetime.now(IST)) if self.mode == "live" else {}
             return result
 
     def set_watchlist(self, values):
@@ -711,6 +770,7 @@ class Runtime:
                     "invalid_count": self.universe.invalid_count if self.universe else 0,
                     "watchlist": self.watchlist[:], "manual_watchlist": self.manual_watchlist[:],
                     "publication_symbols": self.publication_symbols[:], "rows": rows,
+                    "candidate_filters": screen_candidates(self.discovery_report, self.universe, quotes, as_of) if self.mode == "live" else None,
                     "unmapped_watchlist": [name for name in self.watchlist if name not in self.stock_set] if self.universe else [],
                     "selected": self.selected, "expiry": self.expiry,
                     "expiries": sorted({c.expiry.isoformat() for c in selected_options}),

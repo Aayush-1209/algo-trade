@@ -31,7 +31,7 @@
       <div class="page-heading"><div><div class="eyebrow">PRICE · POSITIONING · EVIDENCE</div><h1 id="page-title">Today's watchlist</h1><p id="page-subtitle">Follow your candidates and understand what is changing.</p></div><button id="edit-watchlist" class="button secondary">＋ Edit watchlist</button></div>
       <div id="mode-banner" class="notice" role="status"></div><div id="connection-error" class="notice error hidden" role="alert"></div>
       <section id="workspace-metrics" class="metrics" aria-label="Workspace statistics">
-        <article class="metric"><span>WATCHING</span><strong id="metric-watch">—</strong><small>Stock underlyings</small></article>
+        <article class="metric"><span>WATCHLIST</span><strong id="metric-watch">—</strong><small>Selected watchlist stocks</small></article>
         <article class="metric"><span>LOADED UNIVERSE</span><strong id="metric-universe">—</strong><small id="metric-contracts">Connect to load contracts</small></article>
         <article class="metric"><span>FRESH / SUBSCRIBED</span><strong id="metric-fresh">—</strong><small id="metric-coverage">Waiting for observations</small></article>
         <article class="metric"><span>FEED UPDATES</span><strong id="metric-updates">—</strong><small>During this connection</small></article>
@@ -45,6 +45,7 @@
         </article>
         <article class="panel watch-panel">
           <div class="panel-head"><div><h2>Stocks under observation</h2><p>Cash day change and comparable futures price/OI changes.</p></div><label class="control-label">Futures comparison<select id="watch-window"><option value="connection">Since connection</option><option value="5">Last 5 minutes</option><option value="15">Last 15 minutes</option><option value="30">Last 30 minutes</option></select></label></div>
+          <p class="panel-foot" id="watch-filter-status"></p>
           <div class="table-scroll"><table class="watch-table"><thead><tr><th>STOCK / COMPANY</th><th class="numeric">CASH PRICE · ₹</th><th class="numeric">CASH DAY %</th><th class="numeric">FUT. PRICE Δ %</th><th class="numeric">FUT. OI</th><th class="numeric">FUT. OI Δ</th><th class="numeric">FUT. OI Δ %</th><th class="numeric">CASH VOLUME</th><th>OBSERVATION</th><th>DATA</th></tr></thead><tbody id="watch-rows"></tbody></table></div>
           <div id="watch-empty" class="empty"><h3>Start with your research watchlist</h3><p>Add up to 20 real stock symbols and connect Kite, or prepare a shortlist using imported evening data.</p><button class="button secondary" data-action="watchlist">Add stocks</button></div>
           <div id="watch-baseline" class="panel-foot">Futures changes use the same instrument and comparison period. Cash day % is shown separately.</div>

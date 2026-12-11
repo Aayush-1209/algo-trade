@@ -2,6 +2,8 @@
 
 Prepared 3 December 2026. This is a handoff for a future implementation task, not evidence that the proposed features already exist.
 
+Continuation update, 10 December: automatic preparation, versioned opening/session context, persistent encounters, cash outcomes and dashboard integration now exist. The real-report strike-format activation bug and strategy-context filter are covered in [development status](DEVELOPMENT.md). Inspect that current status before repeating this original plan. Source-unit/inventory certification, option execution paths and independent validation remain pending.
+
 Copy the following prompt into the implementation model's chat. The authoritative detailed specification is [OI-DISCOVERY-IMPLEMENTATION-PLAN.md](OI-DISCOVERY-IMPLEMENTATION-PLAN.md).
 
 ---

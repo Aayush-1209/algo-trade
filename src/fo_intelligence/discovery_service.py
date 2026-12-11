@@ -6,6 +6,7 @@ and their actual preparation receipts. Live imports are never used in demo.
 """
 import hashlib
 import json
+import re
 import sqlite3
 from contextlib import closing
 from datetime import date, datetime, timedelta
@@ -17,7 +18,7 @@ from .feed import IST
 from .oi_discovery import (ASSESSMENT_VERSION, VERSION, aware, build_discovery,
                            dataset_hash, load_inputs, save_run)
 from .session_phases import session_policy
-from .sessions import is_session, next_session
+from .sessions import is_session, next_session, previous_sessions
 
 SERVICE_VERSION = "automatic-oi-discovery-1"
 UNIT_REFERENCE = ("https://nsearchives.nseindia.com/web/sites/default/files/inline-files/"
@@ -51,6 +52,7 @@ class DiscoveryService:
         self._lock = RLock()
         self._error = None
         self._last_checked_at = None
+        self._checked_inputs = None
 
     def _read(self):
         db = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
@@ -89,6 +91,10 @@ class DiscoveryService:
         Neither is inferred here, even when every archive verifies.
         """
         try:
+            days = sorted(row["session"] for row in imports)
+            if (len(days) != 20 or days != previous_sessions(next_session(days[-1]), 20)
+                    or any(aware(row["imported_at"]) > now for row in imports)):
+                return None
             for imported in imports:
                 folder = self.root / "data" / "bhavcopy" / imported["session"]
                 pair = _manifest(folder / "latest.json")
@@ -108,6 +114,48 @@ class DiscoveryService:
                     known_at=now.isoformat(), reference=UNIT_REFERENCE +
                     "; section 2.3.6; exact input CSV hashes matched retained official-URL ZIPs",
                     oi_unit="unknown", cash_turnover_unit="INR", expiry_inventory={})
+
+    def _input_metadata(self, target, now):
+        """Match load_inputs' revision selection without reading large row blobs."""
+        required = previous_sessions(target, 20)
+        with closing(self._read()) as db:
+            rows = db.execute("SELECT id,session,imported_at,payload FROM eod_imports "
+                              "WHERE session IN (" + ",".join("?" for _ in required) + ") ORDER BY id",
+                              required).fetchall()
+        selected = {}
+        for identity, session, received, payload in rows:
+            if aware(received) <= now:
+                selected[session] = dict(json.loads(payload), import_id=identity,
+                                         session=session, imported_at=received)
+        return [selected[day] for day in sorted(selected)]
+
+    def _archive_signature(self, imports):
+        """Detect cache additions/repairs cheaply between full verifications.
+
+        This is only a process-local optimization, never source evidence. A
+        restart or forced refresh rehashes the retained ZIP and CSV bytes.
+        """
+        def stamp(path):
+            try:
+                value = path.stat()
+                return value.st_size, value.st_mtime_ns, value.st_ctime_ns
+            except OSError:
+                return None
+        result = []
+        for imported in imports:
+            folder = self.root / "data" / "bhavcopy" / imported["session"]
+            pointer = folder / "latest.json"
+            entry = [imported["session"], stamp(pointer)]
+            try:
+                pair = _manifest(pointer)
+                for segment in ("CM", "FO"):
+                    digest = pair[segment].get("sha256")
+                    if isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest):
+                        entry.append((segment, digest, stamp(folder / segment / (digest + ".zip"))))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass
+            result.append(entry)
+        return result
 
     def _bindings(self):
         if not self.path.exists():
@@ -131,6 +179,10 @@ class DiscoveryService:
             db.execute("CREATE TABLE IF NOT EXISTS oi_discovery_bindings "
                        "(target_session TEXT PRIMARY KEY, run_id TEXT NOT NULL, fingerprint TEXT NOT NULL)")
             db.execute("BEGIN IMMEDIATE")
+            # Record the receipt after acquiring the write transaction. A
+            # busy database must not let a pre-open computation replace the
+            # active binding after the open. Explicit clocks are test inputs.
+            prepared_at = prepared_at or aware(_now())
             db.execute("INSERT OR IGNORE INTO oi_discovery_preparations VALUES(?,?,?,?)",
                        (report["id"], report["target_session"], prepared_at.isoformat(), SERVICE_VERSION))
             existing = db.execute("SELECT run_id FROM oi_discovery_bindings WHERE target_session=?",
@@ -141,6 +193,7 @@ class DiscoveryService:
             elif prepared_at < _target_open(report["target_session"]):
                 db.execute("UPDATE oi_discovery_bindings SET run_id=?,fingerprint=? WHERE target_session=?",
                            (report["id"], fingerprint, report["target_session"]))
+        return prepared_at
 
     def refresh(self, now=None, force=False):
         """Prepare the latest completed import's next session, without network I/O.
@@ -168,6 +221,11 @@ class DiscoveryService:
                     return self._status(now=now, latest_target=target)
                 if previous and now >= _target_open(target):
                     return self._status(now=now, latest_target=target)
+                metadata = self._input_metadata(target, now)
+                input_hash = dataset_hash(metadata)
+                checked_inputs = (target, input_hash, self._archive_signature(metadata))
+                if previous and not force and self._checked_inputs == checked_inputs:
+                    return self._status(now=now, latest_target=target)
                 inputs = load_inputs(self.path, target, now.isoformat())
                 assessment = self._cash_assessment(inputs, now)
                 fingerprint = dataset_hash(inputs) + (":INR" if assessment else ":unknown")
@@ -175,8 +233,11 @@ class DiscoveryService:
                     report = build_discovery(inputs, target, now.isoformat(), assessment=assessment)
                     # Receipt time is after computation, not the input cutoff.
                     # An explicit clock is used only by deterministic callers.
-                    prepared_at = injected_now or aware(_now())
-                    self._save(report, prepared_at, fingerprint)
+                    prepared_at = self._save(report, injected_now, fingerprint)
+                    now = prepared_at
+                # A concurrent import may have arrived between the two read
+                # snapshots. It must be checked again on the next pass.
+                self._checked_inputs = checked_inputs if dataset_hash(inputs) == input_hash else None
                 return self._status(now=now, latest_target=target)
             except Exception:
                 self._error = "Automatic discovery preparation is unavailable; saved reports remain unchanged."
@@ -187,12 +248,13 @@ class DiscoveryService:
         if session is not None and date.fromisoformat(session).isoformat() != session:
             raise ValueError("Use an ISO session date")
         with self._lock:
-            return self._status(session=session, now=_now())
+            return self._status(session=session, now=aware(_now()))
 
     def _status(self, session=None, *, now, latest_target=None):
         base = dict(mode=self.mode, service_version=SERVICE_VERSION, status="missing_imports",
                     message="Discovery is waiting for a completed prior-session CM/FO import.",
                     report=None, prepared_at=None, preparation_timing=None, active=False, stale=False,
+                    frozen_for_session=False,
                     target_session=None, source_session=None, requested_session=session,
                     current_session=None, newest_target_session=None, pending_target_session=None,
                     missing_sessions=[], saved_sessions=[], last_checked_at=self._last_checked_at,
@@ -202,7 +264,7 @@ class DiscoveryService:
         try:
             current = _current_session(now)
             base["current_session"] = current
-            bindings = self._bindings()
+            bindings = [row for row in self._bindings() if aware(row["prepared_at"]) <= now]
             base["saved_sessions"] = [dict(target_session=row["target_session"], prepared_at=row["prepared_at"],
                                            id=row["run_id"], counts=row["report"]["counts"]) for row in bindings]
             if latest_target is None and self.path.exists():
@@ -239,10 +301,16 @@ class DiscoveryService:
             status = "stale" if stale and session is None else "pending" if target > now.date().isoformat() else quality
             message = ("This report is stale and is not active for the current session." if status == "stale" else
                        "Next-session discovery is prepared. " + messages[quality] if status == "pending" else messages[quality])
+            frozen = now >= _target_open(target)
+            if frozen:
+                message += " This session's report is frozen; later imports do not replace it."
+            cash_end = session_policy(target, "cash", cas_eligible=True).get("continuous_end")
             return dict(base, status=status, quality_status=quality, message=message, report=report,
                         prepared_at=selected["prepared_at"], preparation_timing=("before_regular_open" if prepared < _target_open(target)
                                                                                 else "late_or_retrospective"),
-                        active=target == current and target == now.date().isoformat(), stale=stale, target_session=target,
+                        active=(target == current and target == now.date().isoformat()
+                                and cash_end is not None and now < aware(cash_end)),
+                        frozen_for_session=frozen, stale=stale, target_session=target,
                         source_session=report["source_session"], missing_sessions=report["missing_sessions"])
         except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
             return dict(base, status="unavailable", message="Discovery status is unavailable; saved reports remain unchanged.")

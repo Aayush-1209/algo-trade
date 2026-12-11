@@ -47,9 +47,9 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(saved["market_session"]["source_phase"],"continuous")
         invalid=dict(tagged,market_session=dict(tagged["market_session"],source_phase="closing_process"))
         self.assertEqual(self.store.record([invalid]),0)
-        legacy=record()
+        legacy=record(exchange_time="2026-12-07T10:00:00+05:30",received_at="2026-12-07T10:00:01+05:30")
         self.assertEqual(self.store.record([legacy]),1)
-        self.assertNotIn("market_session",self.store.history(IDENTITY,session="2026-11-06")[0])
+        self.assertNotIn("market_session",self.store.history(IDENTITY,session="2026-12-07")[0])
 
     def test_roundtrip_window_changes_survive_restart(self):
         self.store.record([record(i) for i in range(31)])

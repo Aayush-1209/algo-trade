@@ -27,6 +27,9 @@ Verified exchange contract exits appear in the scan's exclusions with their sour
 
 ## During the next session
 
+The live stock table now displays only stocks passing the cash-liquidity and observed >10-lakh one-expiry OI screen. Missing evidence is shown in the filter status; saved lists/hearts are not removed. The independent **OI opportunities** panel contains separate call/put nearby-level cards and an all-session **My OI-rejection pattern** history. See [screen definitions and limits](OI-DISCOVERY.md).
+
+
 Open **Today’s watchlist** and connect Kite. It monitors every mapped name on the published list and your manual pins, with duplicates removed. The loaded-universe count lists stocks the app knows about. The watching and subscription counts describe live coverage. Each watched stock can have a cash quote, its nearest future and up to 11 nearby strikes in the nearest option expiry. A fresh cash quote is needed to choose strikes. Opening one stock’s chart keeps the other watched names under observation.
 
 **What changed?** watches the published stocks and manual pins. The futures rule compares price and OI over 5, 15 and 30 minutes. A second research rule checks consecutive completed minutes for a put OI increase near a possible support strike or a call OI increase near a possible resistance strike. It also requires cash to move away from that level in the matching direction. Each confirmed flag retains its inputs and rule version. These rules still need prospective evaluation against price-only signals.

@@ -216,6 +216,29 @@ class LocalAppTests(unittest.TestCase):
             self.assertEqual(data["rows"], [])
             self.assertEqual(data["contract_count"], 0)
 
+    def test_discovery_is_a_dashboard_feature_and_refresh_needs_csrf(self):
+        with self.client() as client:
+            self.assertTrue(client.get("/api/bootstrap").json()["features"]["oi_discovery"])
+            response=client.get("/api/oi-discovery")
+            self.assertEqual(response.status_code,200)
+            self.assertIsNone(response.json()["report"])
+            self.assertIn("encounters",response.json())
+            self.assertEqual(client.post("/api/oi-discovery/refresh",json={}).status_code,403)
+            self.assertEqual(client.post("/api/oi-discovery/refresh",json={},headers=self.headers(client)).status_code,200)
+            self.assertEqual(client.get("/api/oi-discovery?session=invalid").status_code,400)
+            self.assertEqual(client.get("/api/oi-discovery?offset=-1").status_code,400)
+            filtered=client.get("/api/oi-discovery?pattern_only=true").json()['encounters']
+            self.assertTrue(filtered['pattern_only'])
+            self.assertEqual(filtered['total_event_count'],0)
+            self.assertEqual(client.get("/api/oi-discovery?pattern_only=invalid").status_code,422)
+
+    def test_demo_discovery_does_not_qualify_or_activate_live_imports(self):
+        with self.client(mode="demo") as client:
+            result=client.get("/api/oi-discovery").json()
+            self.assertEqual(result["status"],"demo")
+            self.assertIsNone(result["report"])
+            self.assertIsNone(result["monitoring"].get("active_report_id"))
+
     def test_credentials_never_appear_in_status_or_assets(self):
         (self.root/".env").write_text("KITE_API_KEY=test-key-only\nKITE_API_SECRET=test-secret-only\n", encoding="utf-8")
         with self.client() as client:

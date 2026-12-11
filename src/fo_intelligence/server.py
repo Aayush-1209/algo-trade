@@ -93,6 +93,7 @@ def create_app(root=None, mode=None, runtime=None):
     watch_research = WatchResearch(root / "data" / "workspace.sqlite3", mode=runtime.mode)
     discovery = DiscoveryService(root, mode=runtime.mode)
     discovery_stopped = threading.Event()
+    discovery_wake = threading.Event()
     csrf = secrets.token_urlsafe(32)
     publication_lock = threading.Lock()
 
@@ -123,12 +124,13 @@ def create_app(root=None, mode=None, runtime=None):
 
     def discovery_loop():
         while not discovery_stopped.is_set():
+            discovery_wake.clear()
             try:
                 prepare_discovery()
             except Exception:
                 # Independent preparation must not stop the original feed.
-                runtime.oi_encounter_status="Discovery preparation needs attention"
-            discovery_stopped.wait(60)
+                runtime.discovery_preparation_failed()
+            discovery_wake.wait(60)
 
     discovery_thread=threading.Thread(target=discovery_loop,daemon=True,name="oi-discovery-preparation")
 
@@ -143,10 +145,13 @@ def create_app(root=None, mode=None, runtime=None):
                 else:
                     result["publication"] = research.publish(result["id"])
         activate_today()
+        discovery_wake.set()
         return result
 
     def fetch_session(session):
-        return import_session(research, root / "data" / "bhavcopy", session)
+        result=import_session(research, root / "data" / "bhavcopy", session)
+        discovery_wake.set()
+        return result
 
     job = EveningJob(research, fetch_session, lambda session: run_and_publish(session, preserve=True),
                      live=runtime.mode == "live")
@@ -160,6 +165,7 @@ def create_app(root=None, mode=None, runtime=None):
             yield
         finally:
             discovery_stopped.set()
+            discovery_wake.set()
             discovery_thread.join(timeout=10)
             job.close()
             try:
@@ -219,15 +225,17 @@ def create_app(root=None, mode=None, runtime=None):
     def bootstrap():
         return {"csrf": csrf, "redirect_url": ORIGIN + "/kite/callback", "version": "0.4.0",
                 "features": {"late_monitoring": True, "paper_journal": True, "watch_research": True,
-                             "paper_event_links": True, "level_research": True, "oi_discovery": True}}
+                             "paper_event_links": True, "level_research": True, "oi_discovery": True,
+                             "oi_discovery_pattern_filter": True}}
 
     @app.get("/api/oi-discovery")
-    def oi_discovery_status(session: str | None = None):
+    def oi_discovery_status(session: str | None = None, offset: int = 0, pattern_only: bool = False):
         try:
             result=discovery.status(session)
             result["monitoring"]=runtime.discovery_coverage()
             result["active_session"]=result["monitoring"].get("active_session")
-            result["encounters"]=runtime.oi_encounters.report(session or datetime.now(IST).date().isoformat())
+            result["encounters"]=runtime.oi_encounters.report(
+                session or datetime.now(IST).date().isoformat(), offset=offset, pattern_only=pattern_only)
             return result
         except ValueError:
             raise UserError("Choose a valid discovery session date.") from None
@@ -353,7 +361,9 @@ def create_app(root=None, mode=None, runtime=None):
     @app.post("/api/research/import")
     def import_eod(body: EodImportBody):
         try:
-            return research.import_eod(body.cash_csv, body.fo_csv, body.session)
+            result=research.import_eod(body.cash_csv, body.fo_csv, body.session)
+            discovery_wake.set()
+            return result
         except ValueError as exc:
             raise UserError(str(exc)) from None
 

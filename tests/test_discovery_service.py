@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
+import fo_intelligence.discovery_service as service_module
 from fo_intelligence.bhavcopy import HOST, archive_name
 from fo_intelligence.discovery_service import DiscoveryService
 from fo_intelligence.oi_discovery import replay_run
@@ -124,6 +125,69 @@ class DiscoveryServiceTests(unittest.TestCase):
         self.assertNotEqual(first["report"]["id"], second["report"]["id"])
         self.assertEqual(self.counts(), (2, 2, 1))
 
+    def test_intraday_first_report_keeps_missing_history_after_late_backfill(self):
+        rows = inputs()
+        self.insert(rows[-1:])
+        first = self.service.refresh(at("10:00:00"))
+        self.insert(rows[:-1])
+        result = self.service.refresh(at("10:05:00"), force=True)
+        self.assertEqual(result["report"], first["report"])
+        self.assertEqual(result["status"], "missing_history")
+        self.assertTrue(result["frozen_for_session"])
+        self.assertIn("later imports do not replace it", result["message"])
+        self.assertEqual(self.counts(), (1, 1, 1))
+
+    def test_unchanged_checks_skip_large_inputs_and_archive_bytes(self):
+        rows = inputs()
+        self.official_cache(rows)
+        self.insert(rows)
+        with patch.object(service_module, "load_inputs", wraps=service_module.load_inputs) as loader, \
+             patch.object(service_module, "_cached_zip", wraps=service_module._cached_zip) as verifier, \
+             patch.object(service_module, "build_discovery", wraps=service_module.build_discovery) as builder:
+            first = self.service.refresh(at())
+            for clock in ("08:31:00", "08:32:00", "08:33:00"):
+                self.assertEqual(self.service.refresh(at(clock))["report"], first["report"])
+            self.assertEqual(loader.call_count, 1)
+            self.assertEqual(verifier.call_count, 40)
+            self.service.refresh(at("08:34:00"), force=True)
+            self.assertEqual(loader.call_count, 2)
+            self.assertEqual(verifier.call_count, 80)
+            restarted = DiscoveryService(self.root)
+            restarted.refresh(at("08:35:00"))
+            self.assertEqual(loader.call_count, 3)
+            self.assertEqual(verifier.call_count, 120)
+            self.assertEqual(builder.call_count, 1)
+        self.assertEqual(self.counts(), (1, 1, 1))
+
+    def test_cache_repair_reassesses_evidence_before_open(self):
+        rows = inputs()
+        self.official_cache(rows)
+        self.insert(rows)
+        pointer = self.root / "data" / "bhavcopy" / rows[0]["session"] / "latest.json"
+        manifest = pointer.read_bytes()
+        pointer.unlink()
+        first = self.service.refresh(at())
+        self.assertIsNone(first["report"]["source_assessment"])
+        pointer.write_bytes(manifest)
+        second = self.service.refresh(at("08:35:00"))
+        self.assertEqual(second["report"]["source_assessment"]["cash_turnover_unit"], "INR")
+        self.assertEqual(second["status"], "provisional")
+        self.assertNotEqual(first["report"]["id"], second["report"]["id"])
+        self.assertEqual(self.counts(), (2, 2, 1))
+
+    def test_before_open_revision_invalidates_cached_inputs(self):
+        rows = inputs()
+        self.insert(rows)
+        first = self.service.refresh(at())
+        revised = copy.deepcopy(rows[-1])
+        revised.update(import_id=21, imported_at=at("08:35:00").isoformat(), content_hash="revised-close")
+        revised["derivatives"][0]["oi"] = 1
+        self.insert([revised])
+        second = self.service.refresh(at("08:40:00"))
+        self.assertNotEqual(first["report"]["id"], second["report"]["id"])
+        self.assertEqual(second["report"]["input_refs"][-1]["import_id"], 21)
+        self.assertEqual(self.counts(), (2, 2, 1))
+
     def test_future_receipt_and_uncompleted_same_day_are_not_selected(self):
         rows = inputs()
         future = copy.deepcopy(rows[-1])
@@ -162,6 +226,33 @@ class DiscoveryServiceTests(unittest.TestCase):
         self.assertEqual(result["report"]["as_of"], at("09:14:59").isoformat())
         self.assertEqual(result["prepared_at"], at("09:15:01").isoformat())
         self.assertEqual(result["preparation_timing"], "late_or_retrospective")
+
+    def test_preparation_crossing_open_keeps_existing_binding(self):
+        rows = inputs()
+        self.insert(rows[-1:])
+        first = self.service.refresh(at())
+        self.insert(rows[:-1])
+        with patch.object(service_module, "_now", side_effect=[at("09:14:59"), at("09:15:01")]):
+            result = self.service.refresh()
+        self.assertEqual(result["report"], first["report"])
+        self.assertTrue(result["frozen_for_session"])
+        self.assertEqual(self.counts(), (2, 2, 1))
+
+    def test_receipt_day_and_cash_close_control_activation(self):
+        self.insert(inputs())
+        with patch.object(service_module, "_now", side_effect=[at("23:59:59"), at("00:00:01", "2026-12-05")]):
+            result = self.service.refresh()
+        self.assertEqual(result["status"], "stale")
+        self.assertFalse(result["active"])
+        self.assertEqual(result["prepared_at"], at("00:00:01", "2026-12-05").isoformat())
+        # A preparation receipt in the future cannot be activated by a clock rollback.
+        self.assertIsNone(self.status(now=at("23:59:59"))["report"])
+
+    def test_report_is_inactive_after_effective_cash_continuous_close(self):
+        self.insert(inputs())
+        self.service.refresh(at())
+        self.assertTrue(self.status(now=at("15:14:59"))["active"])
+        self.assertFalse(self.status(now=at("15:15:00"))["active"])
 
     def test_next_session_preparation_does_not_replace_current_target(self):
         rows = inputs()
@@ -226,6 +317,13 @@ class DiscoveryServiceTests(unittest.TestCase):
         self.assertEqual(result["report"]["results"][0]["mean_cash_turnover_inr"], 120_000_000)
         self.assertIsNone(result["report"]["results"][0]["total_expiry_oi_units"])
 
+    def test_cash_unit_assessment_requires_all_twenty_distinct_sessions(self):
+        rows = inputs()
+        self.official_cache(rows)
+        for incomplete in ([], rows[-1:], rows[1:], rows[1:] + rows[-1:]):
+            with self.subTest(count=len(incomplete)):
+                self.assertIsNone(self.service._cash_assessment(incomplete, at()))
+
     def test_local_zip_or_hash_mismatch_cannot_assess_units(self):
         for local in (True, False):
             with self.subTest(local=local):
@@ -244,6 +342,28 @@ class DiscoveryServiceTests(unittest.TestCase):
         self.assertEqual(result["status"], "unavailable")
         self.assertNotIn("SECRET", json.dumps(result))
         self.assertNotIn("/private/path", json.dumps(result))
+
+    def test_sqlite_failure_preserves_saved_report_and_recovers(self):
+        self.insert(inputs())
+        first = self.service.refresh(at())
+        before = self.path.read_bytes()
+        with patch.object(self.service, "_read", side_effect=sqlite3.OperationalError("SECRET locked database")):
+            result = self.service.refresh(at("08:35:00"))
+            self.assertEqual(result["status"], "unavailable")
+            self.assertFalse(result["active"])
+            self.assertNotIn("SECRET", json.dumps(result))
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.service.refresh(at("08:40:00"))["report"], first["report"])
+        self.assertEqual(self.counts(), (1, 1, 1))
+
+    def test_unknown_calendar_cannot_activate_or_prepare(self):
+        self.insert(inputs())
+        self.service.refresh(at())
+        before = self.path.read_bytes()
+        result = self.service.refresh(at(day="2027-01-04"))
+        self.assertEqual(result["status"], "unavailable")
+        self.assertFalse(result["active"])
+        self.assertEqual(self.path.read_bytes(), before)
 
 
 if __name__ == "__main__":
