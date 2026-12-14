@@ -2,6 +2,14 @@
 
 Updated 14 December 2026. This is the portable project handoff. Private account data, trade reviews, raw conversations and the original machine's detailed `CONTINUATION.md` are intentionally local and excluded from Git.
 
+## 14 December 2026 — OI reaction review
+
+[Forward record → OI reaction review](OI-REACTION-REVIEW.md) adds a separate screened near-level observation without changing the contact detector. The recorder freezes sampled extremes and paired option evidence in new available outcomes. The review reads historical events and outcomes, checks old peak times against cash minutes, and resolves older opposite option quotes across working storage and verified archive chunks. Existing records and published selections remain unchanged.
+
+The dashboard compares first and second halves by alert time and shows the time of the best and worst moves. The separate session path stops on missing minutes or changed continuity. Two recorded sessions were replayed locally. A session without the saved live screen cannot certify historical eligibility. Verification covers both sides, timing, repeated events, interrupted paths, unavailable quotes, archive corruption, costs and data isolation. New Python functionality activates on a normal restart. The older backend can continue recording and shows an upgrade notice.
+
+Next work should measure post-upgrade near-alert coverage, compare predeclared cohorts on fresh dates and audit quote and depth coverage before considering execution modelling. Same-strike quote estimates cannot establish realised profitability.
+
 ## 14 December 2026 — Evening OI reversal watch
 
 The dashboard, scan API and optional 18:30 schedule default to [OI reversal watch](EVENING-OI-RANKING.md). The earlier daily momentum screen remains selectable and the daily backtest still measures momentum. Direct Python calls to `ResearchStore.scan_eod` retain the previous default for compatibility. Pass `strategy="oi_reversal"` when testing the new version. Normal use requires no terminal commands.

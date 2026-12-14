@@ -23,6 +23,7 @@ from .oi_discovery import VERSION as DISCOVERY_VERSION, digest
 from .session_phases import phase_at, session_policy
 from .discovery_monitor import selected_levels
 from .oi_strategy_context import classify_reaction
+from .oi_review import REVIEW_EVENTS, capture_review
 
 
 VERSION = "oi-encounters-1"
@@ -168,6 +169,8 @@ class OIEncounters:
             db.execute("CREATE TABLE IF NOT EXISTS oi_encounter_parents(mode TEXT, id TEXT, session TEXT, symbol TEXT, payload TEXT, PRIMARY KEY(mode,id))")
             db.execute("CREATE TABLE IF NOT EXISTS oi_encounter_events(mode TEXT, id TEXT, parent_id TEXT, session TEXT, symbol TEXT, confirmed_at TEXT, payload TEXT, PRIMARY KEY(mode,id))")
             db.execute("CREATE INDEX IF NOT EXISTS oi_encounter_event_time ON oi_encounter_events(mode,session,confirmed_at)")
+            db.execute(f"""CREATE INDEX IF NOT EXISTS oi_contact_review_time
+                ON oi_encounter_events(mode,session,confirmed_at) WHERE {REVIEW_EVENTS}""")
             db.execute("""CREATE INDEX IF NOT EXISTS oi_encounter_pattern_time
                 ON oi_encounter_events(mode,session,confirmed_at)
                 WHERE json_extract(payload,'$.strategy_match.status')='observed_match'""")
@@ -249,6 +252,7 @@ class OIEncounters:
                                   version=VERSION, mode=self.mode, session=session, symbol=symbol,
                                   identity=identity, side=side, level=strike, expiry=result["expiry"],
                                   frozen_oi=level["raw_oi"], frozen_oi_unit=result.get("oi_unit", "unknown"),
+                                  side_rank=level.get("rank"),
                                   lot_size=lot, eligibility=result["status"], issues=result.get("issues", []),
                                   reference_reasons=level["reference_reasons"], installed_at=known.isoformat(),
                                   discovery_as_of=report["as_of"], config=copy.deepcopy(CONFIG),
@@ -328,7 +332,7 @@ class OIEncounters:
         return event
 
     def _reset(self, parent):
-        parent.update(origin=0, break_direction=0, touched=False, contact_observed=False, away_count=0,
+        parent.update(origin=0, break_direction=0, touched=False, contact_observed=False, away_count=0, near_active=False,
                       cross_count=0, burst_active=False, last_cash=None, last_option=None,
                       leg_high=None, leg_low=None, reaction_direction=0, confirmation_observations=[], cross_observations=[],
                       encounter=parent["encounter"]+1)
@@ -372,6 +376,16 @@ class OIEncounters:
             windows = {key: dict(value, available=False, change=None, change_pct=None, change_lots=None,
                                 reason="Current comparable option observation unavailable") for key, value in windows.items()}
         previous = parent.get("last_cash")
+        # Separate evidence from the state machine. Do not turn proximity into a
+        # contact, a confirmed reaction, or a second alert every minute.
+        if abs(distance) > 1 + 1e-10:
+            parent["near_active"] = False
+        elif (not parent.get("near_active") and (parent.get("candidate_filter") or {}).get("status") == "passed"
+              and (parent.get("side_rank") or 999) <= 3):
+            self._event(db, parent, "near_level", now, cash, option, windows,
+                        "First screened minute within 1% of this top-three OI level. Reaction unconfirmed.",
+                        -1 if parent["side"] == "CE" else 1)
+            parent["near_active"] = True
         state, direction, reason = None, 0, ""
         if previous is None:
             parent["origin"] = region
@@ -555,6 +569,12 @@ class OIEncounters:
                                   actual_elapsed_seconds=(_time(endpoint["received_at"])-available).total_seconds() if endpoint_valid else None,
                                   endpoint_delay_seconds=(_time(endpoint["received_at"])-target).total_seconds() if endpoint_valid else None,
                                   reason=None if status == "available" else "Missing endpoint/minutes, changed cash continuity, or regular cash phase boundary")
+                if result["status"] == "available":
+                    try:
+                        capture_review(event, result, valid, self.observations)
+                    except (sqlite3.Error, KeyError, ValueError, TypeError, OverflowError):
+                        # An optional quote lookup must never roll back the cash outcome.
+                        result.setdefault("review", {})["paper"] = {"status": "quote_lookup_failed"}
                 db.execute("INSERT INTO oi_encounter_outcomes VALUES(?,?,?,?)", (self.mode, event_id, horizon, _json(result)))
                 finished.add(horizon)
             if len(finished) == 3:
@@ -581,6 +601,17 @@ class OIEncounters:
                 for parent in current:
                     if candidate_filters is not None:
                         parent["candidate_filter"] = copy.deepcopy(candidate_filters.get(parent["symbol"]))
+                # A same-day restart can resume parents installed before rank
+                # capture was introduced. Resolve them from the original report only.
+                if any("side_rank" not in p for p in current):
+                    ranks = {(rid, level["identity"]): level.get("rank")
+                             for rid, payload in db.execute(
+                                 "SELECT id,payload FROM oi_encounter_reports WHERE mode=? AND session=?",
+                                 (self.mode, session))
+                             for candidate in json.loads(payload)["results"]
+                             for level in candidate.get("levels", [])}
+                    for parent in current:
+                        parent.setdefault("side_rank", ranks.get((parent["report_id"], parent["identity"])))
                 cash_start = self._pending_start(db, session, minute-15)
                 history = self._history(now, cash_start, minute, session,
                                         [f"NSE:{p['symbol']}:EQ" for p in current])

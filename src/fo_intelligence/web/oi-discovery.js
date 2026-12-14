@@ -12,7 +12,7 @@ window.OIDiscovery = (() => {
   const human=value=>String(value??'').replaceAll('_',' ');
   const strings=value=>array(value).map(v=>typeof v==='string'?v:v?.reason||v?.detail||'').filter(Boolean);
   const day=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value??''))?String(value):'';
-  const stateLabels={waiting:'Waiting',watching:'Watching',opening_zone:'Opened near level',opening_reaction:'Opening reaction observed',approaching:'Approaching level',touch:'Level touched',overshoot:'Moved through level',rejection:'Rejection observed',accepted_break:'Break accepted',retest:'Retest observed',continuation:'Continuation observed',oi_burst:'OI burst observed',interrupted:'Observation interrupted',session_closed:'Session ended'};
+  const stateLabels={waiting:'Waiting',near_level:'Near top OI · unconfirmed',watching:'Watching',opening_zone:'Opened near level',opening_reaction:'Opening reaction observed',approaching:'Approaching level',touch:'Level touched',overshoot:'Moved through level',rejection:'Rejection observed',accepted_break:'Break accepted',retest:'Retest observed',continuation:'Continuation observed',oi_burst:'OI burst observed',interrupted:'Observation interrupted',session_closed:'Session ended'};
   const istDay=value=>value&&Number.isFinite(new Date(value).getTime())?new Date(new Date(value).getTime()+19800000).toISOString().slice(0,10):'';
   const stampOf=quote=>quote?.source_time||quote?.exchange_time;
   const symbolFilter=()=>String($('oi-discovery-symbol')?.value||'').trim().toUpperCase();

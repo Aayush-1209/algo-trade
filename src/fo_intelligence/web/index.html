@@ -5,6 +5,7 @@
   <meta name="description" content="Explainable Indian stock futures and options research.">
   <title>F&O Intelligence — Research workspace</title>
   <script src="/assets/forward-paths.js" defer></script>
+  <link rel="stylesheet" href="/assets/oi-review.css"><script src="/assets/oi-review.js" defer></script>
   <script src="/assets/session-context.js" defer></script>
   <link rel="stylesheet" href="/assets/oi-discovery.css"><script src="/assets/oi-discovery.js" defer></script>
   <link rel="stylesheet" href="/assets/level-research.css"><script src="/assets/level-research.js" defer></script>
@@ -159,6 +160,7 @@
         <details id="research-testing" class="panel testing-panel"><summary>Developer testing · fictional fixtures</summary><div class="testing-content"><p>SYN01–SYN36 are invented symbols for testing filters and storage. They cannot become a real watchlist.</p><label class="checkbox-label"><input id="show-synthetic" type="checkbox"> Include synthetic runs in the saved-run list</label><button id="scan-demo" class="button secondary">Run synthetic test</button></div></details>
       </section>
       <section id="view-forward" class="view hidden">
+        <article class="panel" id="oi-review" hidden></article>
         <article class="panel"><div class="panel-head"><div><h2>Evening picks during the session</h2><p>Each row follows the direction recorded when the evening list was published. Times are IST.</p></div>
           <div class="chain-controls"><label>Target session<select id="forward-session"></select></label><button id="forward-refresh" class="button secondary">Refresh outcomes</button></div></div>
           <div class="panel-head"><label>Measure observed moves from<select id="path-basis"><option value="path">Evening signal close</option><option value="from_open">Target session open</option></select></label><p id="path-status" role="status"></p></div>

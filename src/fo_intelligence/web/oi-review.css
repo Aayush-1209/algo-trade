@@ -1,0 +1,26 @@
+#oi-review[hidden],#oi-review [hidden]{display:none}
+#oi-review{margin-bottom:22px;font-variant-numeric:tabular-nums}
+#oi-review .panel-head{gap:14px;flex-wrap:wrap}
+#oi-review .oir-controls{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;padding:14px 20px}
+#oi-review .oir-controls label{display:grid;gap:6px;font-size:12px;color:var(--muted);min-width:0;max-width:100%}
+#oi-review .oir-controls :is(input,select){max-width:100%;min-width:0;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:13px}
+#oi-review .oir-controls input{width:150px}
+#oi-review .oir-message,#oi-review .oir-explain{font-size:13px;margin:8px 20px 14px;color:var(--muted);line-height:1.55}
+#oi-review .oir-explain summary{cursor:pointer;color:var(--mint)}
+#oi-review .oir-card summary{cursor:pointer;color:var(--mint);font-size:13px;margin-top:12px}
+#oi-review .oir-funnel,#oi-review .oir-path{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:12px;padding:14px 20px;background:var(--panel-soft)}
+#oi-review :is(small,b){display:block;line-height:1.65}
+#oi-review small{color:var(--muted);font-size:12px}
+#oi-review .oir-funnel b{font-size:20px}
+#oi-review th,#oi-review td{font-size:13px;text-align:right;white-space:nowrap;padding:12px}
+#oi-review :is(th,td):first-child{text-align:left;padding-left:20px}
+#oi-review .oir-pager,#oi-review .oir-title{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+#oi-review .oir-pager{padding:12px 20px;border-top:1px solid var(--line)}
+#oi-review .oir-pager strong{margin-right:auto}
+#oi-review .oir-title{justify-content:space-between}
+#oi-review .oir-title span{color:var(--mint);font-size:13px}
+#oi-review .oir-card{padding:16px 20px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#oi-review .oir-card p{color:var(--muted);margin:7px 0;font-size:13px;line-height:1.6}
+#oi-review .oir-path{border-radius:6px;margin-top:10px;padding:10px 14px;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr))}
+#oi-review .oir-path b{font-size:14px}
+@media(max-width:600px){#oi-review .oir-controls label,#oi-review .oir-controls input{width:100%}#oi-review .oir-funnel{grid-template-columns:1fr 1fr}}

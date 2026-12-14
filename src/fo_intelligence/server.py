@@ -29,6 +29,7 @@ from .paper_evidence import capture_paper_evidence
 from .paper_sources import EventSources
 from .watch_research import WatchResearch
 from .discovery_service import DiscoveryService
+from .oi_review import event_trail, review_report
 
 ORIGIN = "http://127.0.0.1:8765"
 
@@ -95,6 +96,7 @@ def create_app(root=None, mode=None, runtime=None):
     discovery = DiscoveryService(root, mode=runtime.mode)
     discovery_stopped = threading.Event()
     discovery_wake = threading.Event()
+    review_lock = threading.Lock()
     csrf = secrets.token_urlsafe(32)
     publication_lock = threading.Lock()
 
@@ -227,7 +229,28 @@ def create_app(root=None, mode=None, runtime=None):
         return {"csrf": csrf, "redirect_url": ORIGIN + "/kite/callback", "version": "0.4.0",
                 "features": {"late_monitoring": True, "paper_journal": True, "watch_research": True,
                              "paper_event_links": True, "level_research": True, "oi_discovery": True,
-                             "oi_discovery_pattern_filter": True}}
+                             "oi_discovery_pattern_filter": True, "oi_review": True}}
+
+    @app.get("/api/oi-review")
+    def oi_review(session: date | None = None, count: int = 1):
+        # A slow cold replay must not occupy the recorder lock or block streaming.
+        if not review_lock.acquire(blocking=False):
+            raise UserError("An OI review is still being read. Retry when it finishes.")
+        try:
+            return JSONResponse(review_report(root / "data", runtime.mode, session.isoformat() if session else None, count))
+        except (sqlite3.Error, OSError, ValueError, KeyError, TypeError, OverflowError):
+            raise UserError("Unable to read this OI review. Check the recording and review period.") from None
+        finally:
+            review_lock.release()
+
+    @app.get("/api/oi-review/path")
+    def oi_review_path(event: str):
+        if not re.fullmatch(r"[0-9a-f]{64}", event):
+            raise UserError("Choose a saved OI observation.")
+        try:
+            return event_trail(root / "data", runtime.mode, event)
+        except (sqlite3.Error, OSError, ValueError, KeyError, TypeError, OverflowError):
+            raise UserError("This recorded cash path could not be read.") from None
 
     @app.get("/api/oi-discovery")
     def oi_discovery_status(session: str | None = None, offset: int = 0, pattern_only: bool = False):

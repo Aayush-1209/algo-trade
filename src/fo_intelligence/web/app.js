@@ -29,7 +29,7 @@ function updateSelect(element, values, selected) {
   element.value=values.includes(selected)?selected:(values[0]||""); element.disabled=!values.length;
 }
 function navigate(next) {
-  const copy={overview:["Today's watchlist","Follow your candidates and understand what is changing."],research:["Evening shortlist","See why each real stock qualifies, and prepare the next trading session."],options:["Stock & OI evidence","Read price, positioning and changes with their exact comparison period."],forward:["Forward record","Follow what happens to each published evening selection."],health:["Data health","Inspect coverage, storage and the reason a value is unavailable."],setup:["Connection setup","Credentials stay in your local project. Login happens with Zerodha."]};
+  const copy={overview:["Today's watchlist","Follow your candidates and understand what is changing."],research:["Evening shortlist","See why each real stock qualifies, and prepare the next trading session."],options:["Stock & OI evidence","Read price, positioning and changes with their exact comparison period."],forward:["Forward record","Review OI reactions and follow published evening selections."],health:["Data health","Inspect coverage, storage and the reason a value is unavailable."],setup:["Connection setup","Credentials stay in your local project. Login happens with Zerodha."]};
   copy.journal=["Paper decisions","Plan, record and review your manual paper decisions."];
   if(!copy[next]) return;
   view=next; document.querySelectorAll(".view").forEach(el=>el.classList.toggle("hidden",el.id!==`view-${next}`));
@@ -41,7 +41,7 @@ function navigate(next) {
     loadResearch().catch(error=>toast(error.message));
     loadBacktests().catch(error=>$("bt-feedback").textContent=error.message);
   }
-  if(next==="forward") loadForward();
+  if(next==="forward") { loadForward(); window.OIReview?.load(); }
   if(next==="options" && state?.selected) loadHistory();
 }
 function connectionChange(q) {
@@ -629,7 +629,7 @@ $("forward-session").addEventListener("change", () => { renderForward(); refresh
 $("path-basis").addEventListener("change", renderPathStudy);
 $("forward-refresh").addEventListener("click", loadForward);
 
-async function start(){try{const bootstrap=await api("/api/bootstrap");csrf=bootstrap.csrf;LevelResearch.init(bootstrap.features,{api,escape:escapeHTML,fmt,integer,signed,pct});window.OIDiscovery?.init(bootstrap.features,{api,escapeHTML,fmt,integer,pct,timeLabel});await PaperWorkspace.init(bootstrap.features,{api,escape:escapeHTML,fmt,integer,signed,pct,toast,navigate,rerender:()=>{if(state)renderActive(state);if(researchRun)renderResearch();}});await refresh();}catch{$("connection-error").textContent="Cannot reach the local application. Start the server and refresh this page.";$("connection-error").classList.remove("hidden");return;}async function poll(){await refresh();setTimeout(poll,2000);}setTimeout(poll,2000);}
+async function start(){try{const bootstrap=await api("/api/bootstrap");csrf=bootstrap.csrf;window.OIReview?.init(bootstrap.features,api);LevelResearch.init(bootstrap.features,{api,escape:escapeHTML,fmt,integer,signed,pct});window.OIDiscovery?.init(bootstrap.features,{api,escapeHTML,fmt,integer,pct,timeLabel});await PaperWorkspace.init(bootstrap.features,{api,escape:escapeHTML,fmt,integer,signed,pct,toast,navigate,rerender:()=>{if(state)renderActive(state);if(researchRun)renderResearch();}});await refresh();}catch{$("connection-error").textContent="Cannot reach the local application. Start the server and refresh this page.";$("connection-error").classList.remove("hidden");return;}async function poll(){await refresh();setTimeout(poll,2000);}setTimeout(poll,2000);}
 let btRequest=0, btRun=null;
 const btPageSize=100;
 const fractionAsPercent=value=>numeric(value)?fmt(Number(value)*100,1)+"%":"—";

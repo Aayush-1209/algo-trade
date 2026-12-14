@@ -231,6 +231,18 @@ class LocalAppTests(unittest.TestCase):
             self.assertEqual(data["rows"], [])
             self.assertEqual(data["contract_count"], 0)
 
+    def test_oi_review_is_local_read_only_and_validates_period(self):
+        with self.client() as client:
+            self.assertTrue(client.get("/api/bootstrap").json()["features"]["oi_review"])
+            self.assertEqual(client.get("/api/oi-review?count=5").json()["days"], [])
+            self.assertEqual(client.get("/api/oi-review?count=2").status_code, 400)
+            self.assertEqual(client.get("/api/oi-review?session=bad").status_code, 422)
+            self.assertEqual(client.get("/api/oi-review/path?event=bad").status_code, 400)
+            self.assertEqual(client.get("/api/oi-review/path?event="+"1"*64).json()["status"],"unknown_event")
+            self.assertIn("oi-review.js", client.get("/").text)
+            self.assertEqual(client.get("/assets/oi-review.js").status_code, 200)
+            self.assertEqual(client.get("/assets/oi-review.css").status_code, 200)
+
     def test_discovery_is_a_dashboard_feature_and_refresh_needs_csrf(self):
         with self.client() as client:
             self.assertTrue(client.get("/api/bootstrap").json()["features"]["oi_discovery"])

@@ -3,6 +3,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -11,6 +12,8 @@ from fo_intelligence.feed import IST
 from fo_intelligence.observation_store import ObservationStore
 from fo_intelligence.oi_discovery import digest
 from fo_intelligence.oi_encounters import OIEncounters, _quote, _minute
+from fo_intelligence.forward_paths import ForwardPaths
+from fo_intelligence.oi_review import review_report, event_trail, _half, _historical_quotes, _paper
 
 
 class OIEncounterTests(unittest.TestCase):
@@ -19,7 +22,7 @@ class OIEncounterTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.store = ObservationStore(self.root / "observations.sqlite3")
-        self.path = self.root / "encounters.sqlite3"
+        self.path = self.root / "oi_encounters.sqlite3"
         self.tracker = OIEncounters(self.store, self.path, run_id="capture-one")
         self.start = datetime(2026, 12, 2, 10, 0, 45, tzinfo=IST)
         self.known = self.start.replace(hour=9, minute=0, second=0)
@@ -418,6 +421,129 @@ class OIEncounterTests(unittest.TestCase):
         self.record(1, 99.6)
         self.tracker.evaluate(self.now(1), candidate_filters=screen)
         self.assertEqual(self.events()[0]['candidate_filter'], saved)
+
+    def test_near_level_needs_screen_and_rearms_only_after_exit(self):
+        for i, price in enumerate((99.5, 99.0, 99.5, 99.6, 98.9, 99.2)):
+            self.record(i, price)
+            status = "passed" if i in (1, 3, 4, 5) else "not_passed"
+            self.tracker.evaluate(self.now(i), candidate_filters={"TESTCO": {"status": status}})
+        near = [e for e in self.events() if e["state"] == "near_level"]
+        self.assertEqual([e["price"] for e in near], [99.0, 99.2])
+        self.assertTrue(all(e["strategy_match"]["status"] == "not_applicable" for e in near))
+        self.assertNotIn("touch", self.states())
+
+    def review_fixture(self, put=False):
+        if put:
+            self.tracker.install(self.make_report(side="PE"), self.known)
+        paths = ForwardPaths(self.root)
+        for minute, price in enumerate((99.5, 99.5, 99.5, 99.7, 99.9, 99.65, 99.6,
+                                        99.5, 99.7, 99.1, 98.5, 98.9, 99.0, 98.0)):
+            cash, ce = self.record(minute, 200-price if put else price, oi=2000+minute*100)
+            pe = dict(ce, identity=ce["identity"].replace(":CE:", ":PE:"), kind="PE",
+                      continuity_id="run:1:connection:put")
+            buy = ce if put else pe
+            # The first post-confirmation minute is 7. The endpoint must be
+            # at or after receipt + 5m, so minute 13 is the first valid one.
+            buy.update(ask=2 if minute == 7 else 3, bid=2.5 if minute == 13 else 1.9)
+            quotes = [pe, ce] if put else [ce, pe]
+            if put:
+                # The CE has already been stored. Use a later source stamp.
+                ce.update(exchange_time=ce["exchange_time"]+timedelta(seconds=1))
+            self.store.record(quotes)
+            paths.capture([cash])
+            self.tracker.evaluate(self.now(minute), candidate_filters={"TESTCO": {"status":"passed"}})
+        event = next(e for e in self.events() if e["strategy_match"]["status"] == "observed_match")
+        return event
+
+    def test_review_stores_post_alert_extremes_and_paper_quotes_independent_of_hot_retention(self):
+        event = self.review_fixture()
+        with self.store.connection() as db:
+            db.execute("DELETE FROM observations")
+        report = review_report(self.root, "live")
+        self.assertEqual(report["days"][0]["quote_replay"], "not_needed")
+        rows = report["days"][0]["rows"]
+        r = next(row for row in rows if row["pattern"])
+        self.assertEqual(r["id"], event["id"])
+        self.assertEqual((r["rank"], r["contact"]["price"], r["near"]["price"]), (1, 99.9, 99.5))
+        self.assertTrue(next(row for row in rows if row["state"]=="touch")["resolution"]["aligned"])
+        m = r["outcomes"]["5"]
+        self.assertEqual((m["start"], m["end"]), (99.5, 98.0))
+        self.assertEqual((m["best"]["price"], m["best"]["seconds"]), (98, 360))
+        self.assertEqual((m["worst"]["price"], m["worst"]["seconds"]), (99.7, 60))
+        self.assertGreater(m["directional_pct"], 0)
+        self.assertEqual((m["paper"]["gross_inr"],m["paper"]["premium_pct"]), (5, 25))
+        self.assertIn(":PE:", m["paper"]["identity"])
+        self.assertEqual(r["outcomes"]["15"]["status"], "pending")
+        self.assertEqual(review_report(self.root, "demo")["days"], [])
+        self.assertEqual(review_report(self.root, "live", "2026-12-01")["days"], [])
+
+    def test_trail_splits_across_midpoint_and_never_bridges_gaps_or_reconnects(self):
+        # 2 Dec has a 15:15 regular cash end under this version of the policy.
+        self.start = self.start.replace(hour=12,minute=5)
+        event = self.review_fixture()
+        now = self.now(13)
+        def trail():
+            return event_trail(self.root,"live",event["id"],now)
+        r = trail()
+        self.assertEqual(r["status"],"in_progress")
+        self.assertEqual([h["count"] for h in r["halves"]],[3,4])
+        self.assertEqual(r["halves"][1]["best"]["price"],98)
+        self.assertEqual(r["halves"][1]["best"]["seconds"],360)
+        self.assertEqual(event_trail(self.root,"demo",event["id"],now)["status"],"unknown_event")
+        with closing(sqlite3.connect(self.root/"forward_paths.sqlite3")) as db, db:
+            db.execute("UPDATE cash_minutes SET continuity='changed' WHERE minute=?",(_minute(self.start)+10,))
+        self.assertEqual(trail()["status"],"continuity_changed")
+        self.assertEqual(trail()["samples"],3)
+        with closing(sqlite3.connect(self.root/"forward_paths.sqlite3")) as db, db:
+            db.execute("DELETE FROM cash_minutes WHERE minute=?",(_minute(self.start)+9,))
+        self.assertEqual(trail()["status"],"recording_gap")
+        self.assertEqual(trail()["samples"],2)
+
+    def test_put_bounce_buys_call_and_records_second_half(self):
+        self.start = self.start.replace(hour=13)
+        self.review_fixture(put=True)
+        r = next(r for r in review_report(self.root,"live")["days"][0]["rows"] if r["pattern"])
+        m = r["outcomes"]["5"]
+        self.assertEqual((r["half"],r["side"],m["best"]["price"]), ("second","PE",102))
+        self.assertIn(":CE:", m["paper"]["identity"])
+        self.assertGreater(m["best"]["pct"], 0)
+        self.assertLess(m["worst"]["pct"], 0)
+        self.assertEqual(_half(self.start, self.start), "second")
+
+    def test_replay_legacy_extremes_only_when_minute_path_matches_and_archive_verified(self):
+        e = self.review_fixture()
+        result = e["outcomes"]["5"]
+        result.pop("review")
+        with self.tracker.connection() as db:
+            db.execute("UPDATE oi_encounter_outcomes SET payload=? WHERE event_id=? AND horizon=5",
+                       (json.dumps(result),e["id"]))
+        self.store.max_rows = 2
+        self.record(15,98)
+        def legacy():
+            day = review_report(self.root,"live")["days"][0]
+            return next(r for r in day["rows"] if r["id"]==e["id"])["outcomes"]["5"]
+        self.assertEqual(legacy()["paper"]["gross_inr"],5)
+        self.assertEqual(legacy()["best"]["seconds"],360)
+        with closing(sqlite3.connect(self.root/"forward_paths.sqlite3")) as db, db:
+            db.execute("UPDATE cash_minutes SET price=1 WHERE minute=?",(_minute(self.start)+9,))
+        self.assertNotIn("seconds",legacy()["best"])
+        next((self.root/"recording_archive").rglob("*.jsonl.gz")).write_bytes(b"bad")
+        self.assertEqual(legacy()["paper"]["status"],"archive_unverified")
+
+    def test_option_review_rejects_missing_crossed_stale_or_discontinuous_quotes(self):
+        e = self.review_fixture()
+        result = e["outcomes"]["5"]
+        keys = [("NFO:TESTCO:2026-12-29:PE:100", _minute(self.start)+i) for i in (7,13)]
+        quotes, _ = _historical_quotes(self.root,"live",e["session"],keys)
+        self.assertEqual(_paper(e,result,{})["status"],"missing_quote")
+        for change, status in (({"bid":4},"invalid_book"), ({"bid":None},"invalid_book"),
+                               ({"continuity_id":"other"},"option_interrupted"),
+                               ({"scope_id":"new"},"option_interrupted"),
+                               ({"lot_size":20},"option_interrupted"),
+                               ({"exchange_time":e["confirmed_at"]},"quote_time_mismatch")):
+            changed = copy.deepcopy(quotes)
+            changed[keys[1]].update(change)
+            self.assertEqual(_paper(e,result,changed)["status"],status)
 
     def test_missing_post_alert_anchor_does_not_use_pre_alert_source(self):
         self.step(0, 99.5)

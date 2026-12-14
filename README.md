@@ -8,6 +8,8 @@ See [Daily workflow](docs/DAILY-WORKFLOW.md) for the morning and evening routine
 
 **OI opportunities:** Today's watchlist also prepares a separate pool from saved Bhavcopies automatically. It retains large call/put references throughout the session, records approaches, contacts, rejections, breaks and retests, and follows sampled cash outcomes. **My OI-rejection pattern** filters confirmed call-level downward reactions or put-level bounces with positive comparable five-minute OI change. Qualification and monitoring activation are shown separately. No discovery terminal commands are needed; read [the dashboard workflow and current limits](docs/OI-DISCOVERY.md).
 
+**Forward record → [OI reaction review](docs/OI-REACTION-REVIEW.md)** compares near alerts, contacts, confirmed reactions and breaks. Follow cash moves through both trading halves and compare 5, 15 and 30 minute outcomes with one-lot option estimates where comparable bid and ask quotes exist.
+
 ## Start and view real data
 
 1. Clone this repository and open its folder. Install Python 3.11, then run `Setup.cmd`. It creates `.venv`, installs the pinned dependencies and creates a local `.env` from the blank template. Node.js is needed only for JavaScript development checks.
