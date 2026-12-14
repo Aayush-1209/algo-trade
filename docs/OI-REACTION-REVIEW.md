@@ -2,6 +2,15 @@
 
 Open **Forward record → OI reaction review**. The recorder works while the server and Kite feed run, even with this page closed. Open the page or choose **Refresh review** to read the latest saved evidence. No extra service, database login or command is required. After an update, the Python server loads new code at the next normal start. A browser reload alone leaves the running recorder on its original version.
 
+## Choose a timing method
+
+**Timing** controls how the review measures moves after an alert. Keep the method fixed when comparing setups.
+
+- The default uses the original saved timing checks. Use this for the strict cash results and for paper option estimates where both quotes qualify.
+- **Recorded minutes · cash only** compares the first saved post-alert cash price with the observation in the exchange minute 5, 15 or 30 minutes later. For example, a start at 10:01:54 and a sample at 10:16:46 are 15 minute buckets apart and 14 minutes 52 seconds apart on the clock. Check the elapsed time in the detail view.
+
+The second method recomputes every eligible window separately. It requires consecutive recorded minutes on the same connection, a valid original starting observation and a completed endpoint minute by the original evaluation cutoff and cash close. Pending evaluations, gaps, reconnects and late replacements cannot supply missing evidence. The review keeps the original status for comparison and never changes the saved outcomes. Avoid adding counts from the two methods together. The cash comparison has no option prices, fees or profit estimates.
+
 ## Compare setups
 
 1. Select the last session and a window of 1, 5 or 20 recorded sessions. This counts dates on which the observer installed a report. A partially recorded date is still a session.
@@ -13,7 +22,7 @@ Open **Forward record → OI reaction review**. The recorder works while the ser
 ## Evidence and limits
 
 - A near alert starts on the first screened completed minute within 1% of a monitored top-three level. It re-arms on moving outside that band or resetting the encounter. Some discovery references may lack a monitoring slot. A near alert does not change the existing detector state. No historical near alert is invented. The older contact zone uses 0.15% and the detector keeps overshoots, accepted breaks, retests and continuations. Links use a single frozen reference and encounter number.
-- The first fresh, comparable cash observation after confirmation must arrive within 60 seconds. Fixed windows use the saved receipt-time target and endpoint tolerance. Actual elapsed times are displayed. Only complete paths enter statistics. Missing, pending, interrupted and beyond-close results are excluded. No gap is counted as a zero return. Best and worst use minute samples and include the starting price. The first occurrence wins ties. A zero-second extreme can therefore be correct.
+- The first fresh, comparable cash observation after confirmation must arrive within 60 seconds. Strict windows use the saved receipt-time target and endpoint tolerance. Actual elapsed times are displayed. Only complete paths enter statistics. Missing, pending, interrupted and beyond-close results are excluded. No gap is counted as a zero return. Best and worst use minute samples and include the starting price. The first occurrence wins ties. A zero-second extreme can therefore be correct.
 - The detail view uses one starting price throughout both halves, with signed percentage changes in the expected direction. It stops at the first absent cash minute, changed feed continuity, last completed minute or regular cash close. The path uses sampled prices, not intraminute highs or lows. A move before the alert is never included in post-alert performance.
 - For aligned reactions, the one-lot paper comparison buys a put at a call rejection or a call at a put bounce. It uses the **same strike and expiry** as the level. This is a fixed research contract, which can differ from the ATM contract or a manual trade. The entry ask and exit bid must be from fresh, valid two-sided books in the matching cash minutes, within 30 seconds of the corresponding cash observations. Both legs must be after the alert, have consistent lot and feed context and satisfy the time checks. The displayed hold time may differ from the nominal cash horizon. Missing quotes remain unpriced.
 - Gross rupees equal the exit bid minus entry ask, multiplied by the recorded lot size. Premium return divides by entry premium for the lot. The optional round-trip cost is subtracted once per priced event. Its default is zero and it only affects the current view. Positive results are strictly above zero. The tool assumes no additional slippage, partial fills or market impact. The sum across overlapping samples is not a portfolio return. Quote availability itself can bias the estimates.

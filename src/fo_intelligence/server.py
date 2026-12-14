@@ -229,15 +229,16 @@ def create_app(root=None, mode=None, runtime=None):
         return {"csrf": csrf, "redirect_url": ORIGIN + "/kite/callback", "version": "0.4.0",
                 "features": {"late_monitoring": True, "paper_journal": True, "watch_research": True,
                              "paper_event_links": True, "level_research": True, "oi_discovery": True,
-                             "oi_discovery_pattern_filter": True, "oi_review": True}}
+                             "oi_discovery_pattern_filter": True, "oi_review": True, "oi_review_minute": True}}
 
     @app.get("/api/oi-review")
-    def oi_review(session: date | None = None, count: int = 1):
+    def oi_review(session: date | None = None, count: int = 1, timing: Literal["strict", "minute"] = "strict"):
         # A slow cold replay must not occupy the recorder lock or block streaming.
         if not review_lock.acquire(blocking=False):
             raise UserError("An OI review is still being read. Retry when it finishes.")
         try:
-            return JSONResponse(review_report(root / "data", runtime.mode, session.isoformat() if session else None, count))
+            return JSONResponse(review_report(root / "data", runtime.mode, session.isoformat() if session else None,
+                                              count, timing=timing))
         except (sqlite3.Error, OSError, ValueError, KeyError, TypeError, OverflowError):
             raise UserError("Unable to read this OI review. Check the recording and review period.") from None
         finally:

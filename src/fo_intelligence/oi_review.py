@@ -12,6 +12,7 @@ from .session_phases import session_policy
 
 
 VERSION = "oi-contact-review-1"
+MINUTE_VERSION = "oi-cash-minute-review-1"
 HORIZONS = (5, 15, 30)
 # The same predicate is used for the partial index and historical query.
 REVIEW_EVENTS = """json_extract(payload,'$.state') IN
@@ -272,7 +273,76 @@ def _read_events(db, mode, day):
     return events, levels
 
 
-def _review_day(directory, mode, day):
+def _minute_moves(db, mode, event, start, end, midpoint):
+    """Independent source-minute comparison, never a substitute for a strict option fill."""
+    saved = event["outcomes"]
+    moves = {h: dict(status=r["status"], strict_status=r["status"]) for h, r in saved.items()}
+    candidates = [(int(h), r) for h, r in saved.items() if r["status"] in ("available", "unavailable")]
+    if not candidates:
+        return moves
+    for h, _ in candidates:
+        moves[str(h)]["status"] = "anchor_unavailable"
+    reference = candidates[0][1]
+    cash = event["cash"]
+    confirmed = _time(event["confirmed_at"])
+    if (not reference.get("anchor_time") or not reference.get("anchor_received_at")
+            or not reference.get("anchor_price") or not cash.get("continuity_id")
+            or cash.get("identity") != f"NSE:{event['symbol']}:EQ" or cash.get("mode") != mode):
+        return moves
+    source, receipt = (_time(reference[k]) for k in ("anchor_time","anchor_received_at"))
+    base = reference["anchor_price"]
+    if (not start <= confirmed < min(source, receipt) or max(source, receipt) >= end
+            or not 0 < (receipt-confirmed).total_seconds() <= 60 or base <= 0 or not math.isfinite(base)):
+        return moves
+    first = int(source.timestamp()//60)
+    samples = db.execute("""SELECT minute,source,received,price,continuity FROM cash_minutes
+        WHERE mode=? AND session=? AND symbol=? AND minute BETWEEN ? AND ? ORDER BY minute""",
+        (mode, event["session"], event["symbol"], first+1, first+max(h for h,_ in candidates))).fetchall()
+    rows = [dict(price=base, exchange_time=source.isoformat())]
+    latest_receipt = receipt.timestamp()
+    failed = None
+    for h, result in sorted(candidates):
+        key = str(h)
+        if any(result.get(k) != reference.get(k) for k in ("anchor_time","anchor_received_at","anchor_price")):
+            continue
+        completed = _time(result["completed_at"]).timestamp()
+        if (first+h+1)*60 > min(end.timestamp(), completed):
+            moves[key]["status"] = "incomplete_minute"
+            continue
+        while len(rows) <= h and not failed:
+            idx = len(rows)-1
+            if idx >= len(samples) or samples[idx][0] != first + idx + 1:
+                failed = "recording_gap"
+                break
+            minute, stamp, received, price, continuity = samples[idx]
+            if continuity != cash["continuity_id"]:
+                failed = "interrupted"
+                break
+            if (int(stamp//60) != minute or not -5 <= received-stamp <= 60
+                    or not receipt.timestamp() < received < end.timestamp()
+                    or price <= 0 or not math.isfinite(price)):
+                failed = "invalid_sample"
+                break
+            latest_receipt = max(latest_receipt, received)
+            rows.append(dict(price=price, exchange_time=datetime.fromtimestamp(stamp, IST).isoformat()))
+        if failed or latest_receipt > completed:
+            moves[key]["status"] = failed or "late_replacement"
+            continue
+        facts = _extremes(rows)
+        def change(point):
+            return 100*(point["price"]/base-1)
+        comparison = dict(status="available", anchor_time=source.isoformat(), anchor_price=base,
+                          endpoint_time=rows[-1]["exchange_time"], cash_change_pct=change(rows[-1]),
+                          upward_excursion_pct=change(facts["high"]), downward_excursion_pct=change(facts["low"]),
+                          actual_elapsed_seconds=(_time(rows[-1]["exchange_time"])-source).total_seconds())
+        move = _move(event, comparison, facts, midpoint)
+        move.pop("paper", None)
+        move["strict_status"] = result["status"]
+        moves[key] = move
+    return moves
+
+
+def _review_day(directory, mode, day, timing):
     policy = session_policy(day, "cash", cas_eligible=True)
     if policy["status"] != "verified_regular":
         return dict(session=day, status=policy["status"], rows=[])
@@ -281,6 +351,13 @@ def _review_day(directory, mode, day):
     with _read(directory / "oi_encounters.sqlite3") as db:
         events, levels = _read_events(db, mode, day)
     rows = _timeline(events, levels, midpoint)
+    if timing == "minute":
+        with _read(directory / "forward_paths.sqlite3") as db:
+            db.execute("BEGIN")
+            for event, row in zip(events, rows):
+                row["outcomes"] = _minute_moves(db, mode, event, start, end, midpoint)
+        return dict(session=day, midpoint=midpoint.isoformat(), status="recorded", quote_replay="cash_only",
+                    rows=rows[::-1])
     keys = {key for event in events if _aligned(event)
             for result in event["outcomes"].values()
             if result["status"] == "available" and "review" not in result
@@ -301,9 +378,9 @@ def _review_day(directory, mode, day):
                 rows=rows[::-1])
 
 
-def review_report(directory, mode, session=None, count=1):
+def review_report(directory, mode, session=None, count=1, *, timing="strict"):
     directory = Path(directory)
-    if mode not in ("live", "demo") or count not in (1, 5, 20):
+    if mode not in ("live", "demo") or count not in (1, 5, 20) or timing not in ("strict", "minute"):
         raise ValueError("Choose a supported OI review period.")
     with _read(directory / "oi_encounters.sqlite3") as db:
         sessions = [row[0] for row in db.execute("""SELECT DISTINCT session FROM oi_encounter_reports
@@ -312,8 +389,8 @@ def review_report(directory, mode, session=None, count=1):
     days = [day for day in sessions if not session or day <= session][:count]
     if session and session not in sessions:
         days = []
-    return dict(version=VERSION, mode=mode, sessions=sessions,
-                days=[_review_day(directory, mode, day) for day in days])
+    return dict(version=MINUTE_VERSION if timing == "minute" else VERSION, timing=timing,
+                mode=mode, sessions=sessions, days=[_review_day(directory, mode, day, timing) for day in days])
 
 
 def event_trail(directory, mode, event_id, now=None):

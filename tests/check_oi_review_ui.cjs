@@ -54,5 +54,19 @@ const day={session:event.session,midpoint:at,rows:[
   assert.match(get("detail").html,/No saved events/);
   get("count").value="5";get("session").value=day.session;await get("count").onchange();
   assert.equal(urls.at(-1),"/api/oi-review?count=5&session=2026-12-14");
+  const minuteDay={...day,rows:[{...event,outcomes:{5:{...complete,paper:undefined,strict_status:"unavailable"}}}]};
+  review.init({oi_review:true,oi_review_minute:true},async url=>{
+    urls.push(url);
+    return {timing:"minute",days:[minuteDay],sessions:[day.session]};
+  });
+  for (const [key,value] of Object.entries({timing:"minute",scope:"screened",horizon:"5",basis:"pattern",count:"1",cost:"-1"}))get(key).value=value;
+  await get("timing").onchange();
+  assert.equal(urls.at(-1),"/api/oi-review?count=1&timing=minute");
+  assert.match(get("note").textContent,/0 complete under strict timing · 1 additional/);
+  assert.match(get("detail").html,/strict timing was unavailable/);
+  assert.doesNotMatch(get("stats").html,/₹/);
+  assert.equal(get("table").className,"oir-cash-only");
+  assert.equal(get("cost-label").hidden,true);
+  assert.match(get("stats").html,/1\/1 · 100.0%/);
   console.log("OI review filters, costs, timing, incomplete samples and escaping passed");
 })().catch(err=>{console.error(err);process.exitCode=1;});

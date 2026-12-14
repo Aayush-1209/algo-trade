@@ -2,6 +2,14 @@
 
 Updated 14 December 2026. This is the portable project handoff. Private account data, trade reviews, raw conversations and the original machine's detailed `CONTINUATION.md` are intentionally local and excluded from Git.
 
+## 14 December 2026 — Recorded-minute comparison
+
+Forward record → OI reaction review now offers a separate [cash timing comparison](OI-REACTION-REVIEW.md). A minute sample can arrive just before the strict elapsed-time target and the following sample too late. The strict result stays unavailable in that case. The new comparison can still measure the stock move if all required exchange minutes were captured.
+
+GET `/api/oi-review?timing=minute` returns `oi-cash-minute-review-1`. The default `strict` returns `oi-contact-review-1`. Both use the original post-confirmation anchor. The read-only comparison records actual elapsed seconds in the response and preserves strict status. It excludes gaps, feed changes, invalid clocks, incomplete minutes and later replacements. It never estimates option fills or changes stored observations, live triggers or rankings.
+
+Verified 463 Python tests, six JavaScript UI checks, JavaScript syntax, dependency consistency and both modes on a local recorded session. Continue comparing independent dates with fixed criteria, inspect missing quotes and keep overlapping observations separate from portfolio returns.
+
 ## 14 December 2026 — OI reaction review
 
 [Forward record → OI reaction review](OI-REACTION-REVIEW.md) adds a separate screened near-level observation without changing the contact detector. The recorder freezes sampled extremes and paired option evidence in new available outcomes. The review reads historical events and outcomes, checks old peak times against cash minutes, and resolves older opposite option quotes across working storage and verified archive chunks. Existing records and published selections remain unchanged.

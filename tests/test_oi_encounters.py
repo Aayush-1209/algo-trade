@@ -432,18 +432,19 @@ class OIEncounterTests(unittest.TestCase):
         self.assertTrue(all(e["strategy_match"]["status"] == "not_applicable" for e in near))
         self.assertNotIn("touch", self.states())
 
-    def review_fixture(self, put=False):
+    def review_fixture(self, put=False, *, last_receipt_delay=1):
         if put:
             self.tracker.install(self.make_report(side="PE"), self.known)
         paths = ForwardPaths(self.root)
         for minute, price in enumerate((99.5, 99.5, 99.5, 99.7, 99.9, 99.65, 99.6,
                                         99.5, 99.7, 99.1, 98.5, 98.9, 99.0, 98.0)):
-            cash, ce = self.record(minute, 200-price if put else price, oi=2000+minute*100)
+            cash, ce = self.record(minute, 200-price if put else price, oi=2000+minute*100,
+                                   receipt_delay=last_receipt_delay if minute == 13 else 1)
             pe = dict(ce, identity=ce["identity"].replace(":CE:", ":PE:"), kind="PE",
                       continuity_id="run:1:connection:put")
             buy = ce if put else pe
             # The first post-confirmation minute is 7. The endpoint must be
-            # at or after receipt + 5m, so minute 13 is the first valid one.
+            # at or after receipt + 5m, so minute 13 qualifies with the default delay.
             buy.update(ask=2 if minute == 7 else 3, bid=2.5 if minute == 13 else 1.9)
             quotes = [pe, ce] if put else [ce, pe]
             if put:
@@ -476,6 +477,102 @@ class OIEncounterTests(unittest.TestCase):
         self.assertEqual(r["outcomes"]["15"]["status"], "pending")
         self.assertEqual(review_report(self.root, "demo")["days"], [])
         self.assertEqual(review_report(self.root, "live", "2026-12-01")["days"], [])
+
+    def minute_outcomes(self, event):
+        report = review_report(self.root, "live", timing="minute")
+        self.assertEqual(report["timing"], "minute")
+        return next(r["outcomes"] for r in report["days"][0]["rows"] if r["id"] == event["id"])
+
+    def test_minute_review_uses_exact_bucket_and_excludes_later_peak_and_paper(self):
+        event = self.review_fixture()
+        strict = review_report(self.root, "live")["days"][0]["rows"]
+        saved = next(r["outcomes"]["5"] for r in strict if r["id"] == event["id"])
+        self.assertEqual((saved["end"], saved["paper"]["status"]), (98, "priced"))
+        # A replacement in the anchor bucket must not move the frozen entry.
+        with closing(sqlite3.connect(self.root/"forward_paths.sqlite3")) as db, db:
+            db.execute("UPDATE cash_minutes SET price=110 WHERE minute=?", (_minute(self.start)+7,))
+            db.execute("UPDATE cash_minutes SET source=source-3, received=received-3 WHERE minute=?",
+                       (_minute(self.start)+12,))
+        outcomes = self.minute_outcomes(event)
+        result = outcomes["5"]
+        self.assertEqual((result["strict_status"], result["status"]), ("available", "available"))
+        self.assertEqual((result["start"], result["end"], result["seconds"]), (99.5, 99, 297))
+        self.assertAlmostEqual(result["directional_pct"], 100*(1-99/99.5))
+        self.assertEqual((result["best"]["price"], result["best"]["seconds"]), (98.5, 180))
+        self.assertEqual((result["worst"]["price"], result["worst"]["seconds"]), (99.7, 60))
+        self.assertNotIn("paper", result)
+        for h in ("15", "30"):
+            self.assertEqual(outcomes[h]["strict_status"], "pending")
+            self.assertNotEqual(outcomes[h]["status"], "available")
+
+    def test_minute_review_recovers_receipt_cutoff_miss_without_rewriting_strict_result(self):
+        # Minute 12 is one second before the strict target and minute 13 arrives
+        # one second past its tolerance. The completed source-minute path is intact.
+        event = self.review_fixture(put=True, last_receipt_delay=2)
+        self.assertEqual(event["outcomes"]["5"]["status"], "unavailable")
+        result = self.minute_outcomes(event)["5"]
+        self.assertEqual((result["strict_status"], result["status"]), ("unavailable", "available"))
+        self.assertEqual((result["start"], result["end"], result["seconds"]), (100.5, 101, 300))
+        self.assertGreater(result["directional_pct"], 0)
+        self.assertNotIn("paper", result)
+        after = next(e for e in self.events() if e["id"] == event["id"])
+        self.assertEqual(after, event)
+
+    def test_minute_review_each_horizon_has_its_own_receipt_cutoff(self):
+        event = self.review_fixture()
+        paths = ForwardPaths(self.root)
+        for minute in range(14, 39):
+            cash, _ = self.record(minute, 99.3)
+            if minute == 22:
+                # An on-time sample lets the strict 15m observation close at 10:23:05.
+                source = cash["exchange_time"] + timedelta(seconds=2)
+                cash.update(price=97, exchange_time=source, received_at=source+timedelta(seconds=1))
+                self.store.record([cash])
+            paths.capture([cash])
+            if minute in (22, 38):
+                self.tracker.evaluate(self.now(minute))
+        before = self.minute_outcomes(event)
+        self.assertEqual(before["15"]["end"], 97)
+        self.assertEqual(before["30"]["end"], 99.3)
+        # The later source is valid but received at 10:23:09, after 15m completed.
+        paths.capture([dict(cash, price=94, exchange_time=source+timedelta(seconds=2),
+                            received_at=source+timedelta(seconds=22))])
+        after = self.minute_outcomes(event)
+        self.assertEqual(after["5"], before["5"])
+        self.assertEqual(after["15"]["strict_status"], "available")
+        self.assertEqual(after["15"]["status"], "late_replacement")
+        self.assertEqual(after["30"]["best"]["price"], 94)
+
+    def test_minute_review_rejects_invalid_latency_changed_continuity_and_gap(self):
+        event = self.review_fixture(last_receipt_delay=2)
+        minute = _minute(self.start)+10
+        with closing(sqlite3.connect(self.root/"forward_paths.sqlite3")) as db:
+            original = db.execute("SELECT * FROM cash_minutes WHERE minute=?", (minute,)).fetchone()
+            for change in ("UPDATE cash_minutes SET received=received+300 WHERE minute=?",
+                           "UPDATE cash_minutes SET continuity='other' WHERE minute=?",
+                           "DELETE FROM cash_minutes WHERE minute=?"):
+                with self.subTest(change=change):
+                    with db:
+                        db.execute(change, (minute,))
+                    result = self.minute_outcomes(event)["5"]
+                    self.assertEqual(result["strict_status"], "unavailable")
+                    self.assertNotEqual(result["status"], "available")
+                    self.assertNotIn("paper", result)
+                    with db:
+                        db.execute("INSERT OR REPLACE INTO cash_minutes VALUES(?,?,?,?,?,?,?,?,?,?)", original)
+
+    def test_minute_review_respects_strict_exclusions_even_with_all_cash_minutes(self):
+        event = self.review_fixture()
+        for status in ("partial", "interrupted", "phase_boundary", "missing_anchor"):
+            with self.subTest(status=status):
+                payload = dict(event["outcomes"]["5"], status=status)
+                with self.tracker.connection() as db:
+                    db.execute("UPDATE oi_encounter_outcomes SET payload=? WHERE event_id=? AND horizon=5",
+                               (json.dumps(payload), event["id"]))
+                result = self.minute_outcomes(event)["5"]
+                self.assertEqual(result["strict_status"], status)
+                self.assertNotEqual(result["status"], "available")
+                self.assertNotIn("paper", result)
 
     def test_trail_splits_across_midpoint_and_never_bridges_gaps_or_reconnects(self):
         # 2 Dec has a 15:15 regular cash end under this version of the policy.

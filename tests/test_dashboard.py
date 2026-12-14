@@ -235,6 +235,10 @@ class LocalAppTests(unittest.TestCase):
         with self.client() as client:
             self.assertTrue(client.get("/api/bootstrap").json()["features"]["oi_review"])
             self.assertEqual(client.get("/api/oi-review?count=5").json()["days"], [])
+            self.assertTrue(client.get("/api/bootstrap").json()["features"]["oi_review_minute"])
+            self.assertEqual(client.get("/api/oi-review").json()["timing"], "strict")
+            self.assertEqual(client.get("/api/oi-review?timing=minute").json()["timing"], "minute")
+            self.assertEqual(client.get("/api/oi-review?timing=invalid").status_code, 422)
             self.assertEqual(client.get("/api/oi-review?count=2").status_code, 400)
             self.assertEqual(client.get("/api/oi-review?session=bad").status_code, 422)
             self.assertEqual(client.get("/api/oi-review/path?event=bad").status_code, 400)

@@ -38,6 +38,10 @@ window.OIReview = (() => {
       <div class="oir-controls">
         <label>Through session<select id="oir-session"><option value="">Latest recorded</option></select></label>
         <label>Recorded sessions<select id="oir-count"><option>1</option><option>5</option><option>20</option></select></label>
+        <label ${features.oi_review_minute?"":"hidden"}>Timing<select id="oir-timing">
+          <option value="strict">Strict · cash and options</option>
+          <option value="minute">Recorded minutes · cash only</option>
+        </select></label>
         <label>References<select id="oir-scope"><option value="screened">Screened · top 3 per side</option><option value="all">All monitored · includes unverified</option></select></label>
         <label>Stock<input type="search" id="oir-stock" maxlength="40" placeholder="All stocks" autocomplete="off"></label>
         <label>Level<select id="oir-side"><option value="">Calls &amp; puts</option><option value="CE">Calls</option><option value="PE">Puts</option></select></label>
@@ -57,9 +61,9 @@ window.OIReview = (() => {
           </select></label>
           <label>Measure after<select id="oir-horizon"><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select></label>
           <label>Events<select id="oir-repeat"><option value="all">Every event</option><option value="first">First per stock per day</option></select></label>
-          <label>Round-trip cost · ₹ per lot<input id="oir-cost" type="number" min="0" step="0.01" value="0"></label>
+          <label id="oir-cost-label">Round-trip cost · ₹ per lot<input id="oir-cost" type="number" min="0" step="0.01" value="0"></label>
         </div>
-        <div class="table-scroll"><table aria-label="Cash and paper results by alert time">
+        <div class="table-scroll"><table id="oir-table" aria-label="Cash and paper results by alert time">
           <thead><tr><th>Alert time · IST</th><th>Events</th><th>Complete cash</th><th>In favour</th><th>Avg move</th>
             <th>Options priced</th><th>Profitable</th><th>Mean P&amp;L</th><th>Sum P&amp;L</th></tr></thead>
           <tbody id="oir-stats"></tbody></table></div>
@@ -67,13 +71,14 @@ window.OIReview = (() => {
         <details class="oir-explain"><summary>How to read these results</summary>
           <p>Screened means the saved liquidity check passed with over 10 lakh combined calls and puts for one expiry and a prior-close top-three strike on that side. Earlier events without a saved screen appear only under All monitored. Near alerts start with this upgrade. Contacts and reactions can repeat, skip stages or be interrupted.</p>
           <p>Alerts use completed minutes. The direction studied is down for calls and up for puts, including failed setups. A reaction requires observed contact and two confirming closes. Half refers to the alert time. The best and worst prices are sampled observations after the first fresh post-alert cash price. Only complete paths count. The observed best move is never used as an exit.</p>
+          <p>Strict timing looks for an observation after the exact target and allows 60 seconds for it to arrive. Recorded minutes compares the same starting price to the sample 5, 15 or 30 exchange minutes later. Actual seconds vary. Every intervening minute must be present on the same connection. Only strict timing provides option estimates.</p>
           <p>Paper estimates use one opposite option at the level’s strike and expiry, buying at ask and selling at bid in the sampled cash entry and exit minutes. Only aligned reactions can qualify. Quotes need matching timing and continuity. No depth, fills or extra slippage are assumed. Costs are your scenario per round trip. Missing quotes can bias results. Overlapping events are separate observations, so totals do not represent a portfolio.</p>
         </details>
         <div class="oir-pager"><strong id="oir-range"></strong><button class="button secondary" id="oir-prev">Previous</button><button class="button secondary" id="oir-next">Next</button></div>
         <div id="oir-detail"></div>
       </div>`;
     el("refresh").onclick=()=>load(true);
-    for (const key of ["session","count"]) el(key).onchange=()=>load(true);
+    for (const key of ["session","count","timing"]) el(key).onchange=()=>load(true);
     for (const key of ["scope","side","horizon","basis","repeat"]) el(key).onchange=()=>{ page=0; render(); };
     el("stock").oninput=()=>{ page=0; render(); };
     el("cost").oninput=render;
@@ -110,13 +115,15 @@ window.OIReview = (() => {
   async function load(force=false) {
     if (!enabled || busy || (!force && data && Date.now()-refreshed<60000)) return;
     busy=true;
-    for (const key of ["session","count","refresh"]) el(key).disabled=true;
+    for (const key of ["session","count","timing","refresh"]) el(key).disabled=true;
     const session=el("session").value;
-    el("status").textContent="Reading recorded events and verifying any older option archives…";
+    const minute=el("timing").value==="minute";
+    el("status").textContent=minute?"Checking consecutive cash minutes…":"Reading recorded events and verifying any older option archives…";
     el("results").hidden=true;
     data=null;
     try {
-      data=await api("/api/oi-review?count="+Number(el("count").value||1)+(session?"&session="+encodeURIComponent(session):""));
+      data=await api("/api/oi-review?count="+Number(el("count").value||1)+(session?"&session="+encodeURIComponent(session):"")+(minute?"&timing=minute":""));
+      if (minute && data.timing!=="minute") throw new Error("Recorded-minute comparison needs the updated server.");
       el("session").innerHTML='<option value="">Latest recorded</option>'+data.sessions.map(s=>'<option>'+escape(s)+'</option>').join("");
       el("session").value=session;
       refreshed=Date.now();
@@ -128,7 +135,7 @@ window.OIReview = (() => {
       el("status").textContent=err.message || "Review unavailable. Try refreshing.";
     } finally {
       busy=false;
-      for (const key of ["session","count","refresh"]) el(key).disabled=false;
+      for (const key of ["session","count","timing","refresh"]) el(key).disabled=false;
     }
   }
   function stats(name, events, horizon, fee) {
@@ -171,6 +178,7 @@ window.OIReview = (() => {
       <span>${eventLabel(r)} · ${escape(r.session)} ${clock(r.confirmed)} IST · ${label(r.half)} half</span></div>
       <p>${escape(r.expiry)} expiry · cash ${rupees(r.price)} at ${clock(r.time)} · strike OI ${num(r.oi,0)} · 5m Δ ${Number.isFinite(r.oi_change)&&r.oi_change>0?"+":""}${num(r.oi_change,0)} (${pct(r.oi_change_pct)}) · screen ${label(r.gate)} · combined OI ${num(r.combined_oi,0)}</p>
       ${trail?"<p>"+trail+"</p>":""}${path}${paper}
+      ${v.strict_status?"<p>Cash minutes · strict timing was "+label(v.strict_status)+"</p>":""}
       <details data-event="${escape(r.id)}"><summary>Follow cash through the session</summary><div></div></details></section>`;
   }
   function render() {
@@ -182,9 +190,12 @@ window.OIReview = (() => {
       return;
     }
     const scope=el("scope").value, basis=el("basis").value, stock=el("stock").value.trim().toUpperCase();
-    const side=el("side").value, horizon=el("horizon").value, cost=Number(el("cost").value);
+    const minute=data.timing==="minute";
+    el("table").className=minute?"oir-cash-only":"";
+    el("cost-label").hidden=minute;
+    const side=el("side").value, horizon=el("horizon").value, cost=minute?0:Number(el("cost").value);
     const fee=Math.round(cost*100);
-    if (cost<0 || !Number.isSafeInteger(fee) || el("cost").validity?.badInput) {
+    if (!minute && (cost<0 || !Number.isSafeInteger(fee) || el("cost").validity?.badInput)) {
       el("status").textContent="Enter a non-negative round-trip cost.";
       for (const key of ["stats","detail","range","note","funnel"]) el(key).innerHTML="";
       el("next").disabled=el("prev").disabled=true;
@@ -213,8 +224,11 @@ window.OIReview = (() => {
       stats("Second half",chosen.filter(r=>r.half==="second"),horizon,fee);
     const pending=chosen.filter(r=>r.outcomes[horizon].status==="pending").length;
     const excluded=chosen.filter(r=>!["pending","available"].includes(r.outcomes[horizon].status)).length;
-    el("note").textContent=(fee?"After assumed cost of "+rupees(fee/100)+" per lot":"Before fees and slippage")+
-      " · "+pending+" pending · "+excluded+" incomplete · One-lot quote estimates only. Repeated events can overlap.";
+    const extra=chosen.filter(r=>r.outcomes[horizon].strict_status==="unavailable" && r.outcomes[horizon].status==="available").length;
+    const strict=chosen.filter(r=>r.outcomes[horizon].strict_status==="available").length;
+    const description=minute?"Cash only · "+strict+" complete under strict timing · "+extra+" additional paths using recorded minutes. Actual seconds vary.":
+      (fee?"After assumed cost of "+rupees(fee/100)+" per lot":"Before fees and slippage")+" · One-lot quote estimates only.";
+    el("note").textContent=description+" · "+pending+" pending · "+excluded+" incomplete · Repeated events can overlap.";
     const last=Math.max(0,Math.ceil(chosen.length/size)-1);
     page=Math.max(0,Math.min(page,last));
     el("prev").disabled=page===0;

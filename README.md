@@ -10,6 +10,8 @@ See [Daily workflow](docs/DAILY-WORKFLOW.md) for the morning and evening routine
 
 **Forward record → [OI reaction review](docs/OI-REACTION-REVIEW.md)** compares near alerts, contacts, confirmed reactions and breaks. Follow cash moves through both trading halves and compare 5, 15 and 30 minute outcomes with one-lot option estimates where comparable bid and ask quotes exist.
 
+Choose **Timing → Recorded minutes · cash only** for a separate comparison using consecutive minutes of stock prices. The default keeps the original timing checks and eligible paper option estimates.
+
 ## Start and view real data
 
 1. Clone this repository and open its folder. Install Python 3.11, then run `Setup.cmd`. It creates `.venv`, installs the pinned dependencies and creates a local `.env` from the blank template. Node.js is needed only for JavaScript development checks.

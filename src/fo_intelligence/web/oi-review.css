@@ -1,4 +1,5 @@
 #oi-review[hidden],#oi-review [hidden]{display:none}
+#oi-review .oir-cash-only tr>:nth-child(n+6){display:none}
 #oi-review{margin-bottom:22px;font-variant-numeric:tabular-nums}
 #oi-review .panel-head{gap:14px;flex-wrap:wrap}
 #oi-review .oir-controls{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;padding:14px 20px}
