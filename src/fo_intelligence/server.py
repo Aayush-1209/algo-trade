@@ -46,6 +46,7 @@ class EodImportBody(BaseModel):
 class EodScanBody(BaseModel):
     session: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     limit: int = Field(default=15, ge=1, le=20)
+    strategy: Literal["oi_reversal", "momentum"] = "oi_reversal"
 
 
 class ScheduleBody(BaseModel):
@@ -134,8 +135,8 @@ def create_app(root=None, mode=None, runtime=None):
 
     discovery_thread=threading.Thread(target=discovery_loop,daemon=True,name="oi-discovery-preparation")
 
-    def run_and_publish(session, limit=15, preserve=False):
-        result = research.scan_eod(session, limit=limit)
+    def run_and_publish(session, limit=15, preserve=False, strategy="oi_reversal"):
+        result = research.scan_eod(session, limit=limit, strategy=strategy)
         if (runtime.mode == "live" and result.get("publication_eligible")
                 and result["next_session"] > datetime.now(IST).date().isoformat()):
             with publication_lock:
@@ -355,7 +356,8 @@ def create_app(root=None, mode=None, runtime=None):
     @app.get("/api/research")
     def research_status():
         return {"storage": "data/research.sqlite3", "runs": research.recent(),
-                "live_scanning": False, "real_eod_scanning": True, "eod": research.eod_status(), "schedule": job.state(),
+                "live_scanning": False, "real_eod_scanning": True, "evening_oi_ranking": True,
+                "eod": research.eod_status(), "schedule": job.state(),
                 "message": "Import official NSE cash and derivatives UDiFF CSVs for completed sessions. Real EOD research uses imported files; broker history downloading is not yet connected."}
 
     @app.post("/api/research/import")
@@ -370,7 +372,7 @@ def create_app(root=None, mode=None, runtime=None):
     @app.post("/api/research/scan")
     def scan_eod(body: EodScanBody):
         try:
-            return run_and_publish(body.session, body.limit)
+            return run_and_publish(body.session, body.limit, strategy=body.strategy)
         except ValueError as exc:
             raise UserError(str(exc)) from None
 

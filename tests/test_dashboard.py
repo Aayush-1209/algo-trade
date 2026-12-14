@@ -208,6 +208,21 @@ class LocalAppTests(unittest.TestCase):
                 self.assertTrue(response.json()["publication_eligible"])
                 publish.assert_not_called()
 
+    def test_evening_oi_default_and_explicit_momentum_routing(self):
+        result = {"id":"fixture", "next_session":"2026-11-08", "publication_eligible":False}
+        with self.client(mode="demo") as client:
+            self.assertTrue(client.get("/api/research").json()["evening_oi_ranking"])
+            headers=self.headers(client)
+            with patch("fo_intelligence.research_store.ResearchStore.scan_eod",return_value=result) as scan:
+                response=client.post("/api/research/scan",json={"session":"2026-11-06"},headers=headers)
+                self.assertEqual(response.status_code,200)
+                scan.assert_called_with("2026-11-06",limit=15,strategy="oi_reversal")
+                response=client.post("/api/research/scan",json={"session":"2026-11-06","strategy":"momentum"},headers=headers)
+                self.assertEqual(response.status_code,200)
+                scan.assert_called_with("2026-11-06",limit=15,strategy="momentum")
+                response=client.post("/api/research/scan",json={"session":"2026-11-06","strategy":"unverified"},headers=headers)
+                self.assertEqual(response.status_code,422)
+
     def test_new_workspace_has_no_synthetic_market_values(self):
         with self.client() as client:
             data = client.get("/api/snapshot").json()

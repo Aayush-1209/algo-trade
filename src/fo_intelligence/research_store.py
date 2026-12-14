@@ -188,11 +188,33 @@ class ResearchStore:
                                "cash":json.loads(_unpack(cash)),"derivatives":fo})
         return result
 
-    def scan_eod(self, session, limit=15, next_session=None, calendar_sessions=None):
+    def scan_eod(self, session, limit=15, next_session=None, calendar_sessions=None, *, strategy="momentum", evening_context=None):
         if date.fromisoformat(session) > datetime.now(IST).date():
             raise ValueError("Cannot scan a future market session.")
-        result = scan_imports(self._inputs(session,calendar_sessions),session,
-            next_session_value=next_session,calendar_sessions=calendar_sessions,config=EodConfig(limit=limit))
+        inputs = self._inputs(session,calendar_sessions)
+        if strategy == "oi_reversal":
+            from .evening_oi import rank_evening, ReversalConfig
+            from .evening_evidence import load_evidence
+            from .discovery_service import DiscoveryService
+            from .session_phases import session_policy
+            cutoff = datetime.now(IST)
+            policy = session_policy(session)
+            if policy["status"] != "verified_regular" or datetime.fromisoformat(policy["continuous_end"]) > cutoff:
+                raise ValueError("OI evening ranking requires a completed regular derivatives session")
+            if evening_context is None:
+                root = self.path.parent.parent
+                assessment = DiscoveryService(root)._cash_assessment([p for p in inputs if p["session"] < session],cutoff)
+                current = next((p for p in inputs if p["session"] == session),None)
+                if current is None:
+                    raise ValueError("Import the completed session before ranking OI candidates")
+                evening_context = dict(session=session,cash_unit="INR" if assessment else "unknown",
+                    cash_assessment=assessment,recording=load_evidence(root,session,current["derivatives"],cutoff))
+            result = rank_evening(inputs,session,evening_context,config=ReversalConfig(limit=limit),calendar_sessions=calendar_sessions)
+        elif strategy == "momentum":
+            result = scan_imports(inputs,session,next_session_value=next_session,
+                calendar_sessions=calendar_sessions,config=EodConfig(limit=limit))
+        else:
+            raise ValueError("Unknown evening ranking mode")
         return self._save(result,"eod_runs")
 
     def replay_eod(self, identity):
@@ -200,6 +222,14 @@ class ResearchStore:
         if not saved or saved.get("kind") != "real_eod":
             raise ValueError("Choose a saved real EOD run to replay.")
         dataset = saved["input_dataset"]
+        from .evening_oi import VERSION as OI_VERSION, rank_evening, ReversalConfig
+        if saved["strategy_version"] == OI_VERSION:
+            calendar = dataset["calendar"].get("sessions")
+            replayed = rank_evening(self._inputs(saved["session"],calendar,dataset["imports"]),saved["session"],
+                dataset["evening_context"],config=ReversalConfig(**saved["config"]),
+                calendar_sessions=calendar,calendar_snapshot=dataset["calendar"])
+            replayed["cutoff"] = saved["cutoff"]
+            return replayed
         if saved["strategy_version"] not in (VERSION, COVERAGE_VERSION, LEGACY_VERSION):
             raise ValueError("Replaying this run requires its recorded ranking version.")
         calendar = dataset["calendar"].get("sessions")
@@ -227,7 +257,8 @@ class ResearchStore:
             old = db.execute("SELECT payload,state,activated_at FROM eod_publications WHERE run_id=?",(run_id,)).fetchone()
             if old:
                 return {**json.loads(old[0]),"state":old[1],"activated_at":old[2]}
-            if saved["strategy_version"] != VERSION:
+            from .evening_oi import VERSION as OI_VERSION
+            if saved["strategy_version"] not in (VERSION, OI_VERSION):
                 raise ValueError("Rescan with the current EOD coverage policy before creating a publication.")
             active = db.execute("SELECT 1 FROM eod_publications WHERE target_session=? AND state='active'",(target,)).fetchone()
             if active:

@@ -3,6 +3,48 @@ window.PaperWorkspace = (() => {
   let enabled=false, journalEnabled=false, linksEnabled=false, board=null, favorites=new Set(), selectedList=null;
   let deps, loading=false, lastLoad=0, entries=[], current=null, busy=false, request=0, favoriteVersion=0;
   let sourceRequest=0;
+  let publication=null, activeList=null, activeRequested=false;
+  // A same-day rescan can have different names, levels and ranks. Never
+  // reconstruct yesterday's publication by truncating the newer preview.
+  function listsForDisplay() {
+    const lists=board?.lists||[];
+    if(!activeList || lists.some(item=>item.id===activeList.id))return lists;
+    return [activeList,...lists].sort((a,b)=>b.target_session.localeCompare(a.target_session));
+  }
+  function syncPublication(next) {
+    if(!enabled || !board)return;
+    const changed=publication?.run_id!==next?.run_id;
+    if(changed){
+      publication=next;
+      activeList=null;
+      activeRequested=false;
+      if(!board.lists.some(item=>item.id===selectedList))selectedList=board.default_list_id;
+      renderBoard();
+    }
+    if(!next?.run_id || next.state!=="active" || !next.symbols?.length || activeRequested ||
+        board.lists.some(item=>item.id===next.run_id))return;
+    activeRequested=true;
+    deps.api("/api/research/runs/"+encodeURIComponent(next.run_id)).then(run=>{
+      if(publication?.run_id!==next.run_id)return;
+      const rows=run.results.filter(r=>r.status==="selected").sort((a,b)=>a.rank-b.rank);
+      if(run.id!==next.run_id || run.next_session!==next.target_session ||
+         rows.length!==next.symbols.length || rows.some((r,i)=>r.symbol!==next.symbols[i]))throw Error("Active list mismatch");
+      activeList={id:run.id,run_id:run.id,signal_session:run.session,target_session:run.next_session,
+        publication_state:"active",strategy_version:run.strategy_version,current_rules:true,
+        rows:rows.map(r=>{
+          const a=r.analysis, m=a.metrics;
+          return {symbol:r.symbol,company:r.company_name,rank:r.rank,bias:a.bias,score:a.score,
+            close:m.close,day_pct:m.day_change_pct,futures_oi:m.future_oi,oi_change:m.future_oi_change,
+            oi_change_pct:m.future_oi_change_pct,pcr:m.pcr,pcr_scope:m.pcr_scope,
+            call_level:m.call_oi_concentration,put_level:m.put_oi_concentration,
+            reasons:a.evidence,conflicts:a.conflicts,setup:a.setup,next_day:a.next_day};
+        })};
+      if(selectedList===board.default_list_id && listsForDisplay()[0].id===run.id)selectedList=run.id;
+      renderBoard();
+    }).catch(()=>{
+      if(publication?.run_id===next.run_id)deps.toast("Could not load the active ranking. Check the monitored stocks below or refresh the lists.");
+    });
+  }
   const e = value => deps.escape(value);
   const money = value => deps.fmt(value);
   const stamp = value => value ? new Date(value).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})+" IST" : "—";
@@ -55,20 +97,37 @@ window.PaperWorkspace = (() => {
     if(!enabled||loading||(!force&&Date.now()-lastLoad<60000))return;
     loading=true; const savedFavoriteVersion=favoriteVersion;
     try {
-      const previousDefault=board?.default_list_id;
+      const previousDefault=listsForDisplay()[0]?.id;
       board=await deps.api("/api/watch-research"); if(savedFavoriteVersion===favoriteVersion)favorites=new Set(board.favorites||[]); lastLoad=Date.now();
-      if(!selectedList || selectedList===previousDefault || !board.lists.some(item=>item.id===selectedList))selectedList=board.default_list_id;
+      const lists=listsForDisplay();
+      if(!selectedList || selectedList===previousDefault || !lists.some(item=>item.id===selectedList))selectedList=lists[0]?.id;
       renderBoard(); deps.rerender();
     } catch(error) { node("research-watch-feedback").textContent=error.message; }
     finally { loading=false; }
   }
   function renderBoard() {
-    const lists=board?.lists||[], selected=lists.find(item=>item.id===selectedList);
-    node("research-watch-date").replaceChildren(...lists.map(item=>new Option(`${item.target_session} · from ${item.signal_session}`,item.id)));
+    const lists=listsForDisplay(), selected=lists.find(item=>item.id===selectedList);
+    const isActive=item=>item.id===publication?.run_id;
+    const label=item=>isActive(item)?"Active":item.publication_state==="pending"?"Queued":item.publication_state==="active"?"Published":"Research";
+    node("research-watch-date").replaceChildren(...lists.map(item=>new Option(`${item.target_session} · ${label(item)} · ${item.rows.length} stocks`,item.id)));
     node("research-watch-date").value=selectedList||"";
     node("research-watch-date").disabled=!lists.length;
-    node("research-watch-feedback").textContent=selected ? `Target ${selected.target_session} · closing data ${selected.signal_session} · ${selected.publication_state} · ${lists.length} saved sessions. Hearts stay saved across days. ${selected.current_rules?"":"Archived scanner rules. "}Research selection does not start live monitoring.` : "No eligible real scan is saved yet. Import completed Bhavcopies and run the evening shortlist. Diagnostic scans do not replace a valid list.";
-    node("research-watch-rows").innerHTML=sort([...(selected?.rows||[])].sort((a,b)=>(a.rank??999)-(b.rank??999))).map(row=>`<tr><td>${heart(row.symbol)}<strong>${e(row.symbol)}</strong><span class="symbol-sub">${e(row.company)}</span><span class="symbol-sub">Original rank ${e(row.rank)}</span>${journalEnabled?`<button class="text-button" data-paper-plan="${e(row.symbol)}">Plan a paper decision</button>`:""}</td><td class="numeric">${money(row.close)}<span class="symbol-sub">${deps.pct(row.day_pct)}</span></td><td>${e(row.bias)}<span class="symbol-sub">Score ${money(row.score)}</span></td><td class="numeric">${deps.integer(row.futures_oi)}<span class="symbol-sub">Δ ${deps.signed(row.oi_change)} (${deps.pct(row.oi_change_pct)})</span></td><td class="numeric" title="${e(row.pcr_scope)}">${money(row.pcr)}</td><td class="research-watch-level">Call ₹${money(row.call_level)}<br>Put ₹${money(row.put_level)}</td><td class="research-watch-evidence">${(row.reasons||[]).map(reason=>`<div>${e(reason)}</div>`).join("")}<details><summary>Scenario & conflicts</summary>${e(row.next_day)}<br>${(row.conflicts||[]).map(e).join("<br>")}</details></td></tr>`).join("");
+    const oiWatch=selected?.strategy_version==="evening-oi-reversal-1";
+    node("research-watch-oi-heading").textContent=oiWatch?"Level to watch":"Futures OI / change";
+    const sameDate=selected && publication?.target_session===selected.target_session;
+    const status=selected && (isActive(selected)
+      ? "Active evening shortlist. The live table below also includes manual stocks and checks current liquidity."
+      : sameDate ? `Research preview. The active evening list still has ${publication.symbols.length} stocks. This preview does not replace it.`
+      : selected.publication_state==="pending"?"Queued for the next session.":selected.publication_state==="active"?"Previously published.":"Saved research only.");
+    node("research-watch-feedback").textContent=selected
+      ? `${status} Closing data ${selected.signal_session} · ${board.lists.length} saved sessions. Hearts stay saved across days. ${selected.current_rules?"":"Archived scanner rules."}`
+      : "No eligible real scan is saved yet. Import completed Bhavcopies and run the evening shortlist.";
+    function evidenceCell(row){
+      if(!oiWatch)return `${deps.integer(row.futures_oi)}<span class="symbol-sub">Δ ${deps.signed(row.oi_change)} (${deps.pct(row.oi_change_pct)})</span>`;
+      const call=row.setup==="call_rejection_watch";
+      return `<strong>₹${money(call?row.call_level:row.put_level)}</strong><span class="symbol-sub">${call?"Call rejection":"Put bounce"}</span>`;
+    }
+    node("research-watch-rows").innerHTML=sort([...(selected?.rows||[])].sort((a,b)=>(a.rank??999)-(b.rank??999))).map(row=>`<tr><td>${heart(row.symbol)}<strong>${e(row.symbol)}</strong><span class="symbol-sub">${e(row.company)}</span><span class="symbol-sub">Original rank ${e(row.rank)}</span>${journalEnabled?`<button class="text-button" data-paper-plan="${e(row.symbol)}">Plan a paper decision</button>`:""}</td><td class="numeric">${money(row.close)}<span class="symbol-sub">${deps.pct(row.day_pct)}</span></td><td>${e(row.bias)}<span class="symbol-sub">Score ${money(row.score)}</span></td><td class="numeric">${evidenceCell(row)}</td><td class="numeric" title="${e(row.pcr_scope)}">${money(row.pcr)}</td><td class="research-watch-level">Call ₹${money(row.call_level)}<br>Put ₹${money(row.put_level)}</td><td class="research-watch-evidence">${(row.reasons||[]).map(reason=>`<div>${e(reason)}</div>`).join("")}<details><summary>Scenario & conflicts</summary>${e(row.next_day)}<br>${(row.conflicts||[]).map(e).join("<br>")}</details></td></tr>`).join("");
   }
   function field(name,label,value="",type="text",required=false) {
     return `<label>${label}<input name="${name}" type="${type}" value="${e(value??"")}" ${required?"required":""} ${type==="number"?'step="any" min="0"':""} maxlength="2000"></label>`;
@@ -170,8 +229,9 @@ window.PaperWorkspace = (() => {
   async function init(features,dependencies) {
     deps=dependencies; enabled=!!features?.watch_research;journalEnabled=!!features?.paper_journal;linksEnabled=journalEnabled&&!!features?.paper_event_links;
     if(!enabled&&!journalEnabled)return;
-    if(enabled){const panel=document.createElement("article");panel.className="panel research-watch";panel.innerHTML=`<div class="panel-head"><div><h2>Saved research watchlists</h2><p>Review closing evidence, heart your favourites, then write a plan.</p></div><div class="research-watch-controls"><label>Target trading session<select id="research-watch-date"></select></label><button id="research-watch-refresh" class="button secondary">Refresh lists</button></div></div><p id="research-watch-feedback" class="research-watch-note" role="status"></p><div class="table-scroll"><table><thead><tr><th>Favourite / stock</th><th>Closing price · ₹</th><th>Bias</th><th>Futures OI / change</th><th>PCR</th><th>OI concentrations</th><th>Why selected</th></tr></thead><tbody id="research-watch-rows"></tbody></table></div>`;node("view-overview").prepend(panel);
-      node("research-watch-date").onchange=event=>{selectedList=event.target.value;renderBoard();};node("research-watch-refresh").onclick=()=>refreshBoard(true);
+    if(enabled){const panel=document.createElement("article");panel.className="panel research-watch";panel.innerHTML=`<div class="panel-head"><div><h2>Saved research watchlists</h2><p>Review closing evidence, heart your favourites, then write a plan.</p></div><div class="research-watch-controls"><label>Target trading session<select id="research-watch-date"></select></label><button id="research-watch-refresh" class="button secondary">Refresh lists</button></div></div><p id="research-watch-feedback" class="research-watch-note" role="status"></p><div class="table-scroll"><table><thead><tr><th>Favourite / stock</th><th>Closing price · ₹</th><th>Bias</th><th id="research-watch-oi-heading">Futures OI / change</th><th>PCR</th><th>OI concentrations</th><th>Why selected</th></tr></thead><tbody id="research-watch-rows"></tbody></table></div>`;node("view-overview").prepend(panel);
+      node("research-watch-date").onchange=event=>{selectedList=event.target.value;renderBoard();};
+      node("research-watch-refresh").onclick=()=>{if(!activeList)activeRequested=false;return refreshBoard(true);};
     }
     if(journalEnabled){const nav=document.createElement("button");nav.className="nav-item";nav.dataset.view="journal";nav.innerHTML='<span class="nav-icon">✎</span><span>Paper decisions</span>';document.querySelector('nav[aria-label="Main navigation"]').insertBefore(nav,document.querySelector(".secondary-label"));nav.onclick=()=>{deps.navigate("journal");loadEntries().catch(error=>deps.toast(error.message));};
       const section=document.createElement("section");section.id="view-journal";section.className="view hidden";section.innerHTML='<div class="notice">Manual paper decisions · prices and costs are your assumptions. Quote evidence is saved when available. No broker order is sent.</div><div class="paper-actions"><button class="button primary" id="paper-new">New plan</button><button class="button secondary" id="paper-refresh">Refresh decisions</button></div><div class="paper-layout"><article class="panel paper-list" id="paper-list"></article><article class="panel paper-content" id="paper-detail"><h2>Your decision record</h2><p>Create a plan or open a saved decision. Each entry, exit and amendment keeps its timestamp.</p></article></div>';document.querySelector("main").append(section);
@@ -186,10 +246,10 @@ window.PaperWorkspace = (() => {
       const source=event.target.closest("[data-paper-source]");
       if(source&&linksEnabled){event.preventDefault();event.stopPropagation();planFromEvent(source.dataset.paperSource);return;}
       if(favorite&&enabled){event.stopPropagation();favoriteVersion++;favorite.disabled=true;try{const result=await deps.api(`/api/favourites/${encodeURIComponent(favorite.dataset.favourite)}`,"PUT",{enabled:!favorites.has(favorite.dataset.favourite)});favoriteVersion++;favorites=new Set(result.favorites);renderBoard();deps.rerender();}catch(error){deps.toast(error.message);}finally{favorite.disabled=false;}}
-      if(plan&&journalEnabled&&!busy){const list=board.lists.find(item=>item.id===selectedList);newPlan(list.rows.find(row=>row.symbol===plan.dataset.paperPlan),list);loadEntries().catch(error=>deps.toast(error.message));}
+      if(plan&&journalEnabled&&!busy){const list=listsForDisplay().find(item=>item.id===selectedList);newPlan(list.rows.find(row=>row.symbol===plan.dataset.paperPlan),list);loadEntries().catch(error=>deps.toast(error.message));}
       if(decision&&journalEnabled&&!busy){const serial=++request;try{const item=await deps.api(`/api/journal/${decision.dataset.paperId}`);if(serial===request)renderEntry(item);}catch(error){deps.toast(error.message);}}
     });
     await refreshBoard(true);
   }
-  return {init,heart,sort,refreshBoard,eventButton};
+  return {init,heart,sort,refreshBoard,syncPublication,eventButton};
 })();

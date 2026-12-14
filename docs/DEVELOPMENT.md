@@ -1,6 +1,16 @@
 # Development status and continuation
 
-Updated 11 December 2026. This is the portable project handoff. Private account data, trade reviews, raw conversations and the original machine's detailed `CONTINUATION.md` are intentionally local and excluded from Git.
+Updated 14 December 2026. This is the portable project handoff. Private account data, trade reviews, raw conversations and the original machine's detailed `CONTINUATION.md` are intentionally local and excluded from Git.
+
+## 14 December 2026 — Evening OI reversal watch
+
+The dashboard, scan API and optional 18:30 schedule default to [OI reversal watch](EVENING-OI-RANKING.md). The earlier daily momentum screen remains selectable and the daily backtest still measures momentum. Direct Python calls to `ResearchStore.scan_eod` retain the previous default for compatibility. Pass `strategy="oi_reversal"` when testing the new version. Normal use requires no terminal commands.
+
+`evening_evidence.py` reads recorded Kite option samples and verifies comparable intervals. `evening_oi.py` checks turnover and observed one-expiry quantity, then scores nearby call and put levels independently. `ResearchStore` saves the evidence with the daily import references for replay. Publications, late monitoring and saved research lists accept both current versions. A later research preview for the same date stays separate from the active evening list. The UI reads the exact active run when the latest saved snapshot differs.
+
+Verification included 451 passing Python tests, five JavaScript harnesses, syntax checks and dependency checks. A real 15-name list replayed exactly and activated for 14 December. A separate check against the original daily imports and recorded samples confirmed the selected levels, OI quantities and usable changes. Browser verification covered the live list and a later 20-name preview. Two retrospective sessions gave mixed directional cash results. The small sample, recording gaps and absence of option fills prevent a profitability conclusion.
+
+Next, compare forward outcomes at the original chosen strike and side against similar unranked levels. Track comparable-window coverage, opening gaps, missed touches and interrupted sequences separately. Collect executable option spreads, depth and costs before evaluating option returns. Keep the present ranking fixed during this comparison.
 
 ## Current repair — discovery activation and strategy context
 

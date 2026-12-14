@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .eod import VERSION
+from .evening_oi import VERSION as OI_VERSION
 from .feed import IST
 
 
@@ -88,7 +89,7 @@ class WatchResearch:
                 continue
             seen.add(item["target_session"])
             item["publication_state"] = research_store.publication_from_run(item["id"]) or "unpublished"
-            item["current_rules"] = item["strategy_version"] == VERSION
+            item["current_rules"] = item["strategy_version"] in (VERSION, OI_VERSION)
             lists.append(item)
         return dict(mode=self.mode, favorites=self.favorites(), lists=lists,
                     default_list_id=lists[0]["id"] if lists else None,

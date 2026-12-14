@@ -7,6 +7,7 @@ import uuid
 from datetime import date, datetime
 
 from .eod import VERSION
+from .evening_oi import VERSION as OI_VERSION
 from .feed import IST
 from .forward_paths import _session_hours, _stamp
 from .screening import canonical
@@ -48,7 +49,7 @@ class LateMonitoring:
             raise ValueError("Monitoring requires a verified regular trading session.")
         saved = self.store.get(run_id)
         if (not saved or saved.get("kind") != "real_eod" or saved.get("publication_eligible") is not True
-                or saved.get("strategy_version") != VERSION):
+                or saved.get("strategy_version") not in (VERSION, OI_VERSION)):
             raise ValueError("Choose a data-ready real scan using the current rules.")
         source = saved.get("session")
         if (saved.get("next_session") != today or not isinstance(source, str)

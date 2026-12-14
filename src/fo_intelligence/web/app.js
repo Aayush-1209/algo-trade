@@ -102,7 +102,7 @@ function render(data) {
   renderActive(data);
 }
 function renderActive(data) {
-  if(view==="overview") { renderWatch(data); renderDetail(data); renderRadar(data); PaperWorkspace.refreshBoard(); LevelResearch.update(data); window.OIDiscovery?.update(data); }
+  if(view==="overview") { renderWatch(data); renderDetail(data); renderRadar(data); PaperWorkspace.syncPublication(data.publication); PaperWorkspace.refreshBoard(); LevelResearch.update(data); window.OIDiscovery?.update(data); }
   if(view==="options") { renderChain(data); renderPCR(data); oiReplay.sync(data); }
   if(view==="health") renderHealth(data);
   if(view==="forward" && $("forward-session").value) refreshPaths($("forward-session").value);
@@ -283,17 +283,25 @@ function renderSchedule(){
   }else{
     parts.push(schedule.enabled?"Enabled":"Disabled");
     if(schedule.status)parts.push(String(schedule.status).replaceAll("_"," "));
-    if(schedule.last_session)parts.push("Last session "+schedule.last_session);
+    if(schedule.last_session)parts.push("Last scheduled scan "+schedule.last_session);
     if(schedule.next_retry_at){
       const retry=new Date(schedule.next_retry_at);
       if(Number.isFinite(retry.getTime()))parts.push("Next retry "+retry.toLocaleString("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"})+" IST");
     }
-    if(schedule.detail)parts.push(schedule.detail);
+    const published=[state?.publication,state?.queued_publication].find(p=>p && p.source_session===schedule.last_session);
+    if(schedule.status==="completed" && published && published.run_id!==schedule.last_run_id){
+      parts.push(`A later scan replaced this result. ${published.symbols.length} stocks ${published.state==="active"?"active":"queued"} for ${published.target_session}.`);
+    }else if(schedule.detail)parts.push(schedule.detail);
   }
   $("schedule-status").textContent=parts.join(" · ");
 }
 async function loadResearch(selectedId) {
   const request=++researchRequest, status=await api("/api/research");if(request!==researchRequest)return;researchStatus=status;
+  $("scan-strategy").options[0].disabled=!status.evening_oi_ranking;
+  if(!status.evening_oi_ranking){
+    $("scan-strategy").value="momentum";
+    $("scan-feedback").textContent="Only momentum comparison is available on this server. Restart the updated app after recording ends to enable OI reversal watch.";
+  }
   renderSchedule();
   const sessionEntries=status.eod?.sessions||[], sessions=sessionEntries.map(item=>typeof item==="string"?item:item.session||item.date).filter(Boolean).sort().reverse();
   const priorCount=status.eod?.required_prior_sessions??20;
@@ -306,8 +314,17 @@ async function loadResearch(selectedId) {
   $("research-status").textContent=`${sessions.length} imported session${sessions.length===1?"":"s"} · ${priorCount} prior sessions required per scan.${status.eod?.calendar_error?` ${status.eod.calendar_error}`:""}`;
   const runs=(status.runs||[]).filter(run=>run.kind==="real_eod"||(run.kind==="synthetic"&&$("show-synthetic").checked));
   runs.sort((a,b)=>b.session.localeCompare(a.session)||b.created_at.localeCompare(a.created_at));
-  const picker=$("research-runs");picker.replaceChildren(...runs.map(run=>new Option(`${run.session} · ${run.kind==="synthetic"?"FICTIONAL TEST":"REAL EOD"} · ${timeLabel(run.created_at)} IST · ${run.strategy_version||"archived"}`,run.id)));picker.disabled=!runs.length;
-  const id=[selectedId,researchRun?.id,runs[0]?.id].find(candidate=>candidate&&runs.some(run=>run.id===candidate));
+  const published = [state?.queued_publication,state?.publication].filter(p=>p?.run_id);
+  const picker=$("research-runs");
+  picker.replaceChildren(...runs.map(run=>{
+    const p=published.find(item=>item.run_id===run.id);
+    const label=p ? `${p.state==="active"?"Active":"Queued"} · ${p.symbols.length} stocks · ` : "";
+    const ranking=run.strategy_version==="evening-oi-reversal-1"?"OI reversal watch":run.strategy_version||"archived";
+    return new Option(`${label}${run.session} · ${run.kind==="synthetic"?"FICTIONAL TEST":ranking} · saved ${run.created_at.slice(0,10)} ${timeLabel(run.created_at)} IST`,run.id);
+  }));
+  picker.disabled=!runs.length;
+  const preferred=published.find(item=>item.source_session===runs[0]?.session);
+  const id=[selectedId,researchRun?.id,preferred?.run_id,runs[0]?.id].find(candidate=>candidate&&runs.some(run=>run.id===candidate));
   if(id){picker.value=id;const result=await api(`/api/research/runs/${encodeURIComponent(id)}`);if(request!==researchRequest)return;researchRun=result;}else researchRun=null;
   renderResearch();
 }
@@ -329,7 +346,18 @@ function renderLateActivation() {
   $("monitor-scan-help").textContent=reason;
   $("monitor-scan").disabled=savingLateMonitoring || !installed || !!active || closed || !connected;
 }
+function eveningOiCell(reversal) {
+  if(!reversal)return "—";
+  const interval=[15,30,60].find(m=>reversal.windows?.[m]?.status==="available");
+  const window=interval && reversal.windows[interval];
+  const side=escapeHTML(reversal.side);
+  const level=`${side} #${integer(reversal.rank)} · ${fmt(reversal.share*100)}% share`;
+  const change=window ? `<strong class="${tone(window.change)}">${signed(window.change)} (${pct(window.change_pct)})</strong><span class="symbol-sub">Last ${interval}m</span>` : "No late data";
+  return `${change}<span class="symbol-sub">${level}</span>`;
+}
 function renderResearch() {
+  const oiWatch=researchRun?.strategy_version==="evening-oi-reversal-1";
+  $("research-oi-heading").textContent=oiWatch?"STRIKE OI Δ / SHARE":"FUT. OI Δ %";
   renderLateActivation();
   const run=researchRun,synthetic=run?.kind==="synthetic";
   $("research-source").className=`notice ${synthetic?"demo":""}`;
@@ -346,6 +374,12 @@ function renderResearch() {
     else if(run.publication_state==="superseded") note.push("A later scan replaced this queued shortlist.");
     else if(run.publication_eligible) note.push("Saved research for "+run.next_session+". This run has no queued evening watchlist." + (state?.late_monitoring?.run_id===run.id?" Separately monitored from its recorded activation time.":run.next_session<=String(state?.now||"").slice(0,10)?" Its target date has already started. Use Monitor from now during that session or add manual stocks. Late scans remain separate from prior-evening forward records.":""));
     else note.push("Diagnostic scan. Incomplete inputs prevent watchlist publication.");
+    if(oiWatch){
+      const context=run.input_dataset?.evening_context, recording=context?.recording;
+      if(context?.cash_unit!=="INR")note.push("Cash turnover could not be verified. Check the 20 prior official Bhavcopy downloads.");
+      if(!Object.keys(recording?.contracts||{}).length)note.push(recording?.recording_source==="archive_integrity_failure"?"Archived close samples failed verification.":"No usable Kite recording near the derivatives close. A daily file alone cannot establish the 10 lakh threshold.");
+      else note.push(`${integer(run.eligible_count)} stocks qualified before the list limit. Strike OI shows the shortest comparable interval. Expand a stock for all three intervals.`);
+    }
     if(coverage.absent_prior_sessions?.length) note.push("Missing daily files · "+coverage.absent_prior_sessions.join(", "));
     if(run.missing_symbols?.length) note.push("Unresolved inputs · "+run.missing_symbols.join(", "));
     if(coverage.insufficient_member_history?.length) note.push("Excluded for short individual history · "+coverage.insufficient_member_history.join(", "));
@@ -358,15 +392,22 @@ function renderResearch() {
   setHTML("research-rows",PaperWorkspace.sort(rows).map(row=>{
     const a=row.analysis||row,m=a.metrics||row.metrics||{},input=row.input||{}, reasons=[...strings(row.reasons),...strings(a.evidence)],conflicts=strings(a.conflicts);
     const families=a.families||a.components||{}, bias=a.bias||row.bias||"—";
-    const detail=Object.entries(families).map(([key,value])=>`${key} score · ${fmt(value)}`);
+    const reversal=m.oi_reversal, gate=m.oi_quantity_gate;
+    const detail=Object.entries(families).map(([key,value])=>`${words(key)} score · ${fmt(value)}`);
     for(const [label,value] of [["Price support",m.support],["Price resistance",m.resistance],["Put OI concentration",m.put_oi_concentration??m.put_wall],["Call OI concentration",m.call_oi_concentration??m.call_wall],["Scenario invalidation",m.invalidation]]){
       if(numeric(value)) detail.push(`${label} · ₹${fmt(value)}`);
     }
-    if(m.future_expiry) detail.push("Futures expiry · "+m.future_expiry);
-    if(m.oi_baseline_session) detail.push("Futures OI baseline · "+m.oi_baseline_session);
+    if(reversal){
+      detail.push(`${reversal.side} level #${reversal.rank} · ₹${fmt(reversal.strike)} · ${fmt(reversal.distance_pct)}% from close · ${fmt(reversal.share*100)}% of observed side OI`);
+      detail.push(`Closing ${reversal.side} OI at the selected strike · ${integer(reversal.raw_oi)} in daily file units`);
+      if(gate)detail.push(`Near-close Kite OI · calls ${integer(gate.observed_call_oi)} + puts ${integer(gate.observed_put_oi)} = ${integer(gate.observed_combined_oi)} · ${gate.observed_contracts} of ${gate.expected_file_contracts} contracts · ${timeLabel(gate.oldest_source_at)}–${timeLabel(gate.newest_source_at)} IST`);
+      for(const minutes of [15,30,60]){const w=reversal.windows?.[String(minutes)];detail.push(w?.status==="available"?`${minutes}m ${reversal.side} OI · ${signed(w.change)} (${pct(w.change_pct)}) · ${timeLabel(w.start_at)}–${timeLabel(w.end_at)} IST`:`${minutes}m ${reversal.side} OI · unavailable / incomparable`);}
+    }
+    if(!oiWatch && m.future_expiry) detail.push("Futures expiry · "+m.future_expiry);
+    if(!oiWatch && m.oi_baseline_session) detail.push("Futures OI baseline · "+m.oi_baseline_session);
     if(m.pcr_scope) detail.push("PCR scope · "+m.pcr_scope);
     const next=a.next_day||a.trigger||row.next_day;
-    return `<tr><td>${row.rank||escapeHTML(row.status||"—")}</td><td>${!synthetic?PaperWorkspace.heart(row.symbol):""}<strong>${escapeHTML(row.symbol)}</strong><span class="symbol-sub">${escapeHTML(synthetic?"Fictional fixture":row.company_name||input.company_name||"Imported EOD")}</span>${!synthetic&&m.future_expiry?`<button type="button" class="text-button" data-daily-options="${escapeHTML(row.symbol)}">Closing OI chart</button>`:""}</td><td class="numeric">${fmt(m.close??input.close??row.close)}</td><td class="numeric ${tone(m.day_change_pct)}">${pct(m.day_change_pct)}</td><td class="${bias==="bullish"?"positive":bias==="bearish"?"negative":"neutral"}">${escapeHTML(a.setup||row.setup||bias)}${a.setup?`<span class="symbol-sub">${escapeHTML(bias)}</span>`:""}</td><td class="numeric">${numeric(m.relative_volume)?`${fmt(m.relative_volume)}×`:"—"}</td><td class="numeric ${tone(m.future_oi_change_pct)}">${pct(m.future_oi_change_pct)}</td><td class="numeric">${fmt(m.pcr)}</td><td class="numeric">${fmt(a.score??row.score)}</td><td class="research-evidence">${reasons.slice(0,3).map(text=>`<div>${escapeHTML(text)}</div>`).join("")}${conflicts.length?`<div class="conflict">${escapeHTML(conflicts[0])}</div>`:""}<details><summary>Selection evidence & next session</summary>${detail.length?`<ul>${detail.map(text=>`<li>${escapeHTML(text)}</li>`).join("")}</ul>`:""}${reasons.slice(3).map(text=>`<div>${escapeHTML(text)}</div>`).join("")}${conflicts.map(text=>`<div class="conflict">Conflict: ${escapeHTML(text)}</div>`).join("")}${next?`<div><span class="evidence-label">Watch:</span> ${escapeHTML(typeof next==="string"?next:next.description||JSON.stringify(next))}</div>`:""}${a.invalidation?`<div><span class="evidence-label">Invalidation:</span> ${escapeHTML(a.invalidation)}</div>`:""}${m.expiry||input.expiry?`<div>Expiry: ${escapeHTML(m.expiry||input.expiry)}</div>`:""}</details></td></tr>`;
+    return `<tr><td>${row.rank||escapeHTML(row.status||"—")}</td><td>${!synthetic?PaperWorkspace.heart(row.symbol):""}<strong>${escapeHTML(row.symbol)}</strong><span class="symbol-sub">${escapeHTML(synthetic?"Fictional fixture":row.company_name||input.company_name||"Imported EOD")}</span>${!synthetic&&m.future_expiry?`<button type="button" class="text-button" data-daily-options="${escapeHTML(row.symbol)}">Closing OI chart</button>`:""}</td><td class="numeric">${fmt(m.close??input.close??row.close)}</td><td class="numeric ${tone(m.day_change_pct)}">${pct(m.day_change_pct)}</td><td class="${bias==="bullish"?"positive":bias==="bearish"?"negative":"neutral"}">${escapeHTML(reversal?(reversal.side==="CE"?"Call rejection":"Put bounce"):a.setup||row.setup||bias)}${reversal?`<span class="symbol-sub">${escapeHTML(reversal.side)} ₹${fmt(reversal.strike)} · ${fmt(reversal.distance_pct)}% away</span>`:""}${a.setup?`<span class="symbol-sub">${escapeHTML(bias)}</span>`:""}</td><td class="numeric">${numeric(m.relative_volume)?`${fmt(m.relative_volume)}×`:"—"}</td><td class="numeric ${oiWatch?"":tone(m.future_oi_change_pct)}">${oiWatch?eveningOiCell(reversal):pct(m.future_oi_change_pct)}</td><td class="numeric">${fmt(m.pcr)}</td><td class="numeric">${fmt(a.score??row.score)}</td><td class="research-evidence">${reasons.slice(0,3).map(text=>`<div>${escapeHTML(text)}</div>`).join("")}${conflicts.length?`<div class="conflict">${escapeHTML(conflicts[0])}</div>`:""}<details><summary>Selection evidence & next session</summary>${detail.length?`<ul>${detail.map(text=>`<li>${escapeHTML(text)}</li>`).join("")}</ul>`:""}${reasons.slice(3).map(text=>`<div>${escapeHTML(text)}</div>`).join("")}${conflicts.map(text=>`<div class="conflict">Conflict: ${escapeHTML(text)}</div>`).join("")}${next?`<div><span class="evidence-label">Watch:</span> ${escapeHTML(typeof next==="string"?next:next.description||JSON.stringify(next))}</div>`:""}${a.invalidation?`<div><span class="evidence-label">Invalidation:</span> ${escapeHTML(a.invalidation)}</div>`:""}${m.expiry||input.expiry?`<div>Expiry: ${escapeHTML(m.expiry||input.expiry)}</div>`:""}</details></td></tr>`;
   }).join(""));
   $("research-audit").textContent=run?`${synthetic?"SYNTHETIC":"REAL EOD"} · Session ${run.session} · Cutoff ${timeLabel(run.cutoff)} IST · Rules ${run.strategy_version||"—"} · Input hash ${(run.input_hash||"").slice(0,16)||"—"} · ${run.notice||"Research ranking; trade execution and profitability are not validated."}`:"Import session data to begin. Synthetic tests are isolated in the developer section below.";
   if(!rows.length) setHTML("research-empty",run?`<h3>${synthetic?"No fixture selections":"No qualifying selections"}</h3><p>Include rejected and reserve names to inspect the recorded reasons.</p>`:'<h3>No saved shortlist in this view</h3><p>Choose an imported session and run the evening shortlist.</p>');
@@ -515,9 +556,14 @@ $("import-form").addEventListener("submit",async event=>{
   $("import-submit").disabled=true;$("import-feedback").className="form-feedback";$("import-feedback").textContent="Reading and validating both session files…";
   try{const [cash_csv,fo_csv]=await Promise.all([cash.text(),fo.text()]);const result=await api("/api/research/import","POST",{cash_csv,fo_csv,session:$("import-session").value});$("import-feedback").textContent=result.message||`Session ${$("import-session").value} imported. Add earlier sessions if the scanner reports insufficient history.`;$("import-feedback").className="form-feedback success";await loadResearch();}catch(error){$("import-feedback").textContent=error.message;}finally{$("import-submit").disabled=false;}
 });
+$("scan-strategy").addEventListener("change",()=>{
+  $("scan-feedback").textContent=$("scan-strategy").value==="oi_reversal"
+    ? "Rank liquid stocks near top call or put strikes. Saved Kite samples near the close must show more than 10 lakh combined OI in one expiry."
+    : "Compare cash and futures momentum using daily reports. A qualifying scan for a future session can replace a queued OI list.";
+});
 $("scan-real").addEventListener("click",async()=>{
   $("scan-real").disabled=true;$("scan-feedback").textContent="Evaluating imported observations and recording selection evidence…";
-  try{const result=await api("/api/research/scan","POST",{session:$("scan-session").value,limit:Number($("scan-limit").value)});const run=result.run||result;await loadResearch(run.id);await PaperWorkspace.refreshBoard(true);await refresh();$("scan-feedback").textContent=result.message||run.notice||"Real scan saved. Review selection, rejection and publication details below.";}catch(error){$("scan-feedback").textContent=error.message;}finally{$("scan-real").disabled=!$("scan-session").value;}
+  try{const result=await api("/api/research/scan","POST",{session:$("scan-session").value,limit:Number($("scan-limit").value),strategy:$("scan-strategy").value});const run=result.run||result;await loadResearch(run.id);await PaperWorkspace.refreshBoard(true);await refresh();$("scan-feedback").textContent=result.message||run.notice||"Real scan saved. Review selection, rejection and publication details below.";}catch(error){$("scan-feedback").textContent=error.message;}finally{$("scan-real").disabled=!$("scan-session").value;}
 });
 let forwardRequests = 0;
 let forwardSessions = [];

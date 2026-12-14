@@ -3,6 +3,7 @@ const fs=require('node:fs'), vm=require('node:vm'), path=require('node:path'), a
 class Node {
   constructor(id){this.id=id;this.innerHTML='';this.textContent='';this.value='';this.dataset={};this.values={};this.children=[];this.queries={};this.elements=new Proxy({}, {get:(target,key)=>target[key]||(target[key]={value:'',disabled:false})});}
   append(child){this.children.push(child);}
+  replaceChildren(...children){this.children=children;}
   prepend(child){this.children.unshift(child);}
   insertBefore(child){this.children.push(child);}
   querySelector(selector){return this.queries[selector]||(this.queries[selector]=new Node(selector));}
@@ -47,5 +48,26 @@ const event={id:'a'.repeat(64),symbol:'CDSL',direction:'bullish',session:'2026-1
   save.resolve(record);await tick();calls.at(-1).resolve({entries:[record]});await tick();
   const inserted=get('paper-detail').children.at(-1).innerHTML;assert.match(inserted,/Alert direction: bullish/);assert.match(inserted,/Your plan: bearish/);assert.match(inserted,/OI change 0 \(0\)/);
   clickSource(event.id);const rejected=calls.at(-1);get('paper-new').onclick();rejected.reject(new Error('Old failure'));await tick();assert.doesNotMatch(get('paper-detail').textContent,/Old failure/);
-  console.log('PASS: feature gating, explicit saved-event selection, filter races, plan races, no inherited direction, source ID preservation, frozen discovery, zero values, safe escaping.');
+  const preview={id:'preview',target_session:'2026-12-14',signal_session:'2026-12-11',publication_state:'unpublished',
+    strategy_version:'evening-oi-reversal-1',rows:[{symbol:'NEWCO',rank:1,setup:'put_bounce_watch',put_level:200}]};
+  const board={lists:[preview],default_list_id:'preview',favorites:[]};
+  const initial=workspace.init({watch_research:true},deps);
+  calls.at(-1).resolve(board);await initial;
+  const publication={state:'active',run_id:'published',target_session:preview.target_session,symbols:['OLDCO']};
+  workspace.syncPublication(publication);
+  const live=calls.at(-1);
+  assert.equal(live.url,'/api/research/runs/published');
+  workspace.syncPublication({...publication});assert.equal(calls.at(-1),live);
+  live.resolve({id:'published',session:preview.signal_session,next_session:preview.target_session,strategy_version:preview.strategy_version,
+    results:[{status:'selected',rank:1,symbol:'OLDCO',analysis:{setup:'call_rejection_watch',metrics:{call_oi_concentration:105}}}]});
+  await tick();
+  assert.equal(get('research-watch-date').value,'published');
+  assert.match(get('research-watch-rows').innerHTML,/OLDCO.*105.*Call rejection/);
+  assert.doesNotMatch(get('research-watch-rows').innerHTML,/NEWCO/);
+  get('research-watch-date').onchange({target:{value:'preview'}});
+  const reload=workspace.refreshBoard(true);calls.at(-1).resolve(board);await reload;
+  assert.match(get('research-watch-feedback').textContent,/Research preview/);
+  assert.match(get('research-watch-rows').innerHTML,/NEWCO.*200.*Put bounce/);
+  assert.doesNotMatch(get('research-watch-rows').innerHTML,/OLDCO/);
+  console.log('PASS: feature gating, saved-event selection, filter and plan races, frozen discoveries, active ranking and separate rescan preview, safe escaping.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
