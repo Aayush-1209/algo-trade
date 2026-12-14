@@ -41,7 +41,7 @@ function navigate(next) {
     loadResearch().catch(error=>toast(error.message));
     loadBacktests().catch(error=>$("bt-feedback").textContent=error.message);
   }
-  if(next==="forward") { loadForward(); window.OIReview?.load(); }
+  if(next==="forward") { loadForward(); window.EveningPairs?.load(); window.OIReview?.load(); }
   if(next==="options" && state?.selected) loadHistory();
 }
 function connectionChange(q) {
@@ -297,7 +297,9 @@ function renderSchedule(){
 }
 async function loadResearch(selectedId) {
   const request=++researchRequest, status=await api("/api/research");if(request!==researchRequest)return;researchStatus=status;
-  $("scan-strategy").options[0].disabled=!status.evening_oi_ranking;
+  $("scan-strategy").options[0].disabled=!status.evening_dominance;
+  $("scan-strategy").options[1].disabled=!status.evening_oi_ranking;
+  if(!status.evening_dominance && $("scan-strategy").value==="oi_dominance") $("scan-strategy").value="oi_reversal";
   if(!status.evening_oi_ranking){
     $("scan-strategy").value="momentum";
     $("scan-feedback").textContent="Only momentum comparison is available on this server. Restart the updated app after recording ends to enable OI reversal watch.";
@@ -319,7 +321,7 @@ async function loadResearch(selectedId) {
   picker.replaceChildren(...runs.map(run=>{
     const p=published.find(item=>item.run_id===run.id);
     const label=p ? `${p.state==="active"?"Active":"Queued"} · ${p.symbols.length} stocks · ` : "";
-    const ranking=run.strategy_version==="evening-oi-reversal-1"?"OI reversal watch":run.strategy_version||"archived";
+    const ranking=run.strategy_version==="evening-oi-reversal-2"?"Same-strike reversal":run.strategy_version==="evening-oi-reversal-1"?"OI reversal · original":run.strategy_version||"archived";
     return new Option(`${label}${run.session} · ${run.kind==="synthetic"?"FICTIONAL TEST":ranking} · saved ${run.created_at.slice(0,10)} ${timeLabel(run.created_at)} IST`,run.id);
   }));
   picker.disabled=!runs.length;
@@ -329,6 +331,20 @@ async function loadResearch(selectedId) {
   renderResearch();
 }
 let savingLateMonitoring = false;
+$("preview-dominance").addEventListener("click",async()=>{
+  const original=researchRun?.preview_of||researchRun?.id;
+  if(!original)return;
+  const request=++researchRequest;
+  $("preview-dominance").disabled=true;
+  try{
+    const url="/api/research/runs/"+encodeURIComponent(original)+(researchRun.preview_of?"":"?preview=true");
+    const result=await api(url);
+    if(request!==researchRequest)return;
+    researchRun=result;
+    renderResearch();
+  }catch(error){toast(error.message);}
+  finally{$("preview-dominance").disabled=false;}
+});
 function renderLateActivation() {
   const run=researchRun, active=state?.late_monitoring;
   const sameDay=run?.next_session===String(state?.now||"").slice(0,10);
@@ -346,20 +362,26 @@ function renderLateActivation() {
   $("monitor-scan-help").textContent=reason;
   $("monitor-scan").disabled=savingLateMonitoring || !installed || !!active || closed || !connected;
 }
-function eveningOiCell(reversal) {
+function eveningOiCell(reversal, audit) {
   if(!reversal)return "—";
   const interval=[15,30,60].find(m=>reversal.windows?.[m]?.status==="available");
   const window=interval && reversal.windows[interval];
   const side=escapeHTML(reversal.side);
   const level=`${side} #${integer(reversal.rank)} · ${fmt(reversal.share*100)}% share`;
   const change=window ? `<strong class="${tone(window.change)}">${signed(window.change)} (${pct(window.change_pct)})</strong><span class="symbol-sub">Last ${interval}m</span>` : "No late data";
-  return `${change}<span class="symbol-sub">${level}</span>`;
+  const info=reversal.dominance || audit;
+  const pair=info ? `<span class="symbol-sub">CE ${compact(info.call_oi)} · PE ${compact(info.put_oi)}</span>` : "";
+  const label=reversal.dominance ? (info.supported?"Recent additions":"Level only")+" · "+escapeHTML(info.trend)
+    : info && (reversal.side==="CE"?info.call_oi<info.put_oi:info.put_oi<info.call_oi) ? "Opposite side larger" : "";
+  return `${change}<span class="symbol-sub">${level}</span>${pair}${label?`<span class="symbol-sub">${label}</span>`:""}`;
 }
 function renderResearch() {
-  const oiWatch=researchRun?.strategy_version==="evening-oi-reversal-1";
+  const oiWatch=researchRun?.strategy_version?.startsWith("evening-oi-reversal-");
   $("research-oi-heading").textContent=oiWatch?"STRIKE OI Δ / SHARE":"FUT. OI Δ %";
   renderLateActivation();
   const run=researchRun,synthetic=run?.kind==="synthetic";
+  $("dominance-tools").hidden=!researchStatus?.evening_dominance || !(run?.preview_of || run?.strategy_version==="evening-oi-reversal-1");
+  $("preview-dominance").textContent=run?.preview_of?"Return to saved ranking":"Preview same-strike rules";
   $("research-source").className=`notice ${synthetic?"demo":""}`;
   $("research-source").textContent=synthetic?"FICTIONAL TEST RUN · SYN symbols and their prices are invented. This run cannot become a real watchlist. Scores only test the research workflow.":"REAL EOD RESEARCH · Imported exchange observations, explicit filters and recorded evidence. A research score is not a probability or an entry instruction.";
   $("scan-evaluated").textContent=run?`${integer(run.received_count??run.evaluated_count)} / ${integer(run.universe_count)}`:"—";
@@ -369,12 +391,16 @@ function renderResearch() {
   publishInfo.hidden=!run||synthetic;
   if(run&&!synthetic) {
     const coverage=run.input_dataset?.coverage||{}, note=[];
-    if(run.publication_state==="pending") note.push("Queued for the "+run.next_session+" watchlist.");
+    if(run.preview_of) note.push("PREVIEW · Same-strike ranking on the saved evidence. The queued list has not changed.");
+    else if(run.publication_state==="pending") note.push("Queued for the "+run.next_session+" watchlist.");
     else if(run.publication_state==="active") note.push("Activated for the "+run.next_session+" watchlist.");
     else if(run.publication_state==="superseded") note.push("A later scan replaced this queued shortlist.");
     else if(run.publication_eligible) note.push("Saved research for "+run.next_session+". This run has no queued evening watchlist." + (state?.late_monitoring?.run_id===run.id?" Separately monitored from its recorded activation time.":run.next_session<=String(state?.now||"").slice(0,10)?" Its target date has already started. Use Monitor from now during that session or add manual stocks. Late scans remain separate from prior-evening forward records.":""));
     else note.push("Diagnostic scan. Incomplete inputs prevent watchlist publication.");
     if(oiWatch){
+      note.push(run.strategy_version==="evening-oi-reversal-2"
+        ? "Same-strike rule · 1.5× minimum. Recent additions rank ahead of level-only watches. Bias needs a fresh price reaction."
+        : "Original rule · relative ranks within each side. A larger opposite side at the same strike did not disqualify a stock.");
       const context=run.input_dataset?.evening_context, recording=context?.recording;
       if(context?.cash_unit!=="INR")note.push("Cash turnover could not be verified. Check the 20 prior official Bhavcopy downloads.");
       if(!Object.keys(recording?.contracts||{}).length)note.push(recording?.recording_source==="archive_integrity_failure"?"Archived close samples failed verification.":"No usable Kite recording near the derivatives close. A daily file alone cannot establish the 10 lakh threshold.");
@@ -398,6 +424,8 @@ function renderResearch() {
       if(numeric(value)) detail.push(`${label} · ₹${fmt(value)}`);
     }
     if(reversal){
+      const audit=reversal.dominance || run.strike_audit?.[row.symbol];
+      if(audit) detail.push(`Same strike ₹${fmt(reversal.strike)} · CE ${integer(audit.call_oi)} vs PE ${integer(audit.put_oi)} · final daily file`);
       detail.push(`${reversal.side} level #${reversal.rank} · ₹${fmt(reversal.strike)} · ${fmt(reversal.distance_pct)}% from close · ${fmt(reversal.share*100)}% of observed side OI`);
       detail.push(`Closing ${reversal.side} OI at the selected strike · ${integer(reversal.raw_oi)} in daily file units`);
       if(gate)detail.push(`Near-close Kite OI · calls ${integer(gate.observed_call_oi)} + puts ${integer(gate.observed_put_oi)} = ${integer(gate.observed_combined_oi)} · ${gate.observed_contracts} of ${gate.expected_file_contracts} contracts · ${timeLabel(gate.oldest_source_at)}–${timeLabel(gate.newest_source_at)} IST`);
@@ -407,7 +435,7 @@ function renderResearch() {
     if(!oiWatch && m.oi_baseline_session) detail.push("Futures OI baseline · "+m.oi_baseline_session);
     if(m.pcr_scope) detail.push("PCR scope · "+m.pcr_scope);
     const next=a.next_day||a.trigger||row.next_day;
-    return `<tr><td>${row.rank||escapeHTML(row.status||"—")}</td><td>${!synthetic?PaperWorkspace.heart(row.symbol):""}<strong>${escapeHTML(row.symbol)}</strong><span class="symbol-sub">${escapeHTML(synthetic?"Fictional fixture":row.company_name||input.company_name||"Imported EOD")}</span>${!synthetic&&m.future_expiry?`<button type="button" class="text-button" data-daily-options="${escapeHTML(row.symbol)}">Closing OI chart</button>`:""}</td><td class="numeric">${fmt(m.close??input.close??row.close)}</td><td class="numeric ${tone(m.day_change_pct)}">${pct(m.day_change_pct)}</td><td class="${bias==="bullish"?"positive":bias==="bearish"?"negative":"neutral"}">${escapeHTML(reversal?(reversal.side==="CE"?"Call rejection":"Put bounce"):a.setup||row.setup||bias)}${reversal?`<span class="symbol-sub">${escapeHTML(reversal.side)} ₹${fmt(reversal.strike)} · ${fmt(reversal.distance_pct)}% away</span>`:""}${a.setup?`<span class="symbol-sub">${escapeHTML(bias)}</span>`:""}</td><td class="numeric">${numeric(m.relative_volume)?`${fmt(m.relative_volume)}×`:"—"}</td><td class="numeric ${oiWatch?"":tone(m.future_oi_change_pct)}">${oiWatch?eveningOiCell(reversal):pct(m.future_oi_change_pct)}</td><td class="numeric">${fmt(m.pcr)}</td><td class="numeric">${fmt(a.score??row.score)}</td><td class="research-evidence">${reasons.slice(0,3).map(text=>`<div>${escapeHTML(text)}</div>`).join("")}${conflicts.length?`<div class="conflict">${escapeHTML(conflicts[0])}</div>`:""}<details><summary>Selection evidence & next session</summary>${detail.length?`<ul>${detail.map(text=>`<li>${escapeHTML(text)}</li>`).join("")}</ul>`:""}${reasons.slice(3).map(text=>`<div>${escapeHTML(text)}</div>`).join("")}${conflicts.map(text=>`<div class="conflict">Conflict: ${escapeHTML(text)}</div>`).join("")}${next?`<div><span class="evidence-label">Watch:</span> ${escapeHTML(typeof next==="string"?next:next.description||JSON.stringify(next))}</div>`:""}${a.invalidation?`<div><span class="evidence-label">Invalidation:</span> ${escapeHTML(a.invalidation)}</div>`:""}${m.expiry||input.expiry?`<div>Expiry: ${escapeHTML(m.expiry||input.expiry)}</div>`:""}</details></td></tr>`;
+    return `<tr><td>${row.rank||escapeHTML(row.status||"—")}</td><td>${!synthetic?PaperWorkspace.heart(row.symbol):""}<strong>${escapeHTML(row.symbol)}</strong><span class="symbol-sub">${escapeHTML(synthetic?"Fictional fixture":row.company_name||input.company_name||"Imported EOD")}</span>${!synthetic&&m.future_expiry?`<button type="button" class="text-button" data-daily-options="${escapeHTML(row.symbol)}">Closing OI chart</button>`:""}</td><td class="numeric">${fmt(m.close??input.close??row.close)}</td><td class="numeric ${tone(m.day_change_pct)}">${pct(m.day_change_pct)}</td><td class="${bias==="bullish"?"positive":bias==="bearish"?"negative":"neutral"}">${escapeHTML(reversal?(reversal.side==="CE"?"Call rejection":"Put bounce"):a.setup||row.setup||bias)}${reversal?`<span class="symbol-sub">${escapeHTML(reversal.side)} ₹${fmt(reversal.strike)} · ${fmt(reversal.distance_pct)}% away</span>`:""}${a.setup?`<span class="symbol-sub">${escapeHTML(bias)}</span>`:""}</td><td class="numeric">${numeric(m.relative_volume)?`${fmt(m.relative_volume)}×`:"—"}</td><td class="numeric ${oiWatch?"":tone(m.future_oi_change_pct)}">${oiWatch?eveningOiCell(reversal,run.strike_audit?.[row.symbol]):pct(m.future_oi_change_pct)}</td><td class="numeric">${fmt(m.pcr)}</td><td class="numeric">${fmt(a.score??row.score)}</td><td class="research-evidence">${reasons.slice(0,3).map(text=>`<div>${escapeHTML(text)}</div>`).join("")}${conflicts.length?`<div class="conflict">${escapeHTML(conflicts[0])}</div>`:""}<details><summary>Selection evidence & next session</summary>${detail.length?`<ul>${detail.map(text=>`<li>${escapeHTML(text)}</li>`).join("")}</ul>`:""}${reasons.slice(3).map(text=>`<div>${escapeHTML(text)}</div>`).join("")}${conflicts.map(text=>`<div class="conflict">Conflict: ${escapeHTML(text)}</div>`).join("")}${next?`<div><span class="evidence-label">Watch:</span> ${escapeHTML(typeof next==="string"?next:next.description||JSON.stringify(next))}</div>`:""}${a.invalidation?`<div><span class="evidence-label">Invalidation:</span> ${escapeHTML(a.invalidation)}</div>`:""}${m.expiry||input.expiry?`<div>Expiry: ${escapeHTML(m.expiry||input.expiry)}</div>`:""}</details></td></tr>`;
   }).join(""));
   $("research-audit").textContent=run?`${synthetic?"SYNTHETIC":"REAL EOD"} · Session ${run.session} · Cutoff ${timeLabel(run.cutoff)} IST · Rules ${run.strategy_version||"—"} · Input hash ${(run.input_hash||"").slice(0,16)||"—"} · ${run.notice||"Research ranking; trade execution and profitability are not validated."}`:"Import session data to begin. Synthetic tests are isolated in the developer section below.";
   if(!rows.length) setHTML("research-empty",run?`<h3>${synthetic?"No fixture selections":"No qualifying selections"}</h3><p>Include rejected and reserve names to inspect the recorded reasons.</p>`:'<h3>No saved shortlist in this view</h3><p>Choose an imported session and run the evening shortlist.</p>');
@@ -434,7 +462,7 @@ function renderDailyOptions() {
 $("research-rows").addEventListener("click",async event => {
   const button=event.target.closest("[data-daily-options]");
   if (!button || !researchRun) return;
-  const request=++dailyChainRequest, symbol=button.dataset.dailyOptions, run=researchRun.id;
+  const request=++dailyChainRequest, symbol=button.dataset.dailyOptions, run=researchRun.preview_of||researchRun.id;
   dailyChain=null;
   $("daily-options-title").textContent=symbol+" · Closing option chain";
   $("daily-options-status").textContent="Loading the two daily imports recorded with this scan…";
@@ -444,7 +472,7 @@ $("research-rows").addEventListener("click",async event => {
   setHTML("daily-options-chart","");
   $("daily-options-dialog").showModal();
   try {
-    const result=await api(`/api/research/runs/${encodeURIComponent(run)}/options/${encodeURIComponent(symbol)}`);
+    const result=await api(`/api/research/runs/${encodeURIComponent(run)}/options/${encodeURIComponent(symbol)}`+(researchRun.preview_of?"?preview=true":""));
     if (request !== dailyChainRequest) return;
     dailyChain=result;
     renderDailyOptions();
@@ -557,13 +585,15 @@ $("import-form").addEventListener("submit",async event=>{
   try{const [cash_csv,fo_csv]=await Promise.all([cash.text(),fo.text()]);const result=await api("/api/research/import","POST",{cash_csv,fo_csv,session:$("import-session").value});$("import-feedback").textContent=result.message||`Session ${$("import-session").value} imported. Add earlier sessions if the scanner reports insufficient history.`;$("import-feedback").className="form-feedback success";await loadResearch();}catch(error){$("import-feedback").textContent=error.message;}finally{$("import-submit").disabled=false;}
 });
 $("scan-strategy").addEventListener("change",()=>{
-  $("scan-feedback").textContent=$("scan-strategy").value==="oi_reversal"
+  $("scan-feedback").textContent=$("scan-strategy").value==="oi_dominance"
+    ? "Require 1.5× the opposite OI at the same strike. Rank recent additions first, then other nearby levels."
+    : $("scan-strategy").value==="oi_reversal"
     ? "Rank liquid stocks near top call or put strikes. Saved Kite samples near the close must show more than 10 lakh combined OI in one expiry."
     : "Compare cash and futures momentum using daily reports. A qualifying scan for a future session can replace a queued OI list.";
 });
 $("scan-real").addEventListener("click",async()=>{
   $("scan-real").disabled=true;$("scan-feedback").textContent="Evaluating imported observations and recording selection evidence…";
-  try{const result=await api("/api/research/scan","POST",{session:$("scan-session").value,limit:Number($("scan-limit").value),strategy:$("scan-strategy").value});const run=result.run||result;await loadResearch(run.id);await PaperWorkspace.refreshBoard(true);await refresh();$("scan-feedback").textContent=result.message||run.notice||"Real scan saved. Review selection, rejection and publication details below.";}catch(error){$("scan-feedback").textContent=error.message;}finally{$("scan-real").disabled=!$("scan-session").value;}
+  try{const result=await api("/api/research/scan","POST",{session:$("scan-session").value,limit:Number($("scan-limit").value),strategy:$("scan-strategy").value});const run=result.run||result;await loadResearch(run.id);await PaperWorkspace.refreshBoard(true);await refresh();$("scan-feedback").textContent=result.pair_message||result.message||run.notice||"Real scan saved. Review selection, rejection and publication details below.";}catch(error){$("scan-feedback").textContent=error.message;}finally{$("scan-real").disabled=!$("scan-session").value;}
 });
 let forwardRequests = 0;
 let forwardSessions = [];
@@ -627,9 +657,9 @@ function renderForward() {
 }
 $("forward-session").addEventListener("change", () => { renderForward(); refreshPaths($("forward-session").value, true); });
 $("path-basis").addEventListener("change", renderPathStudy);
-$("forward-refresh").addEventListener("click", loadForward);
+$("forward-refresh").addEventListener("click", () => { loadForward(); window.EveningPairs?.load(); });
 
-async function start(){try{const bootstrap=await api("/api/bootstrap");csrf=bootstrap.csrf;window.OIReview?.init(bootstrap.features,api);LevelResearch.init(bootstrap.features,{api,escape:escapeHTML,fmt,integer,signed,pct});window.OIDiscovery?.init(bootstrap.features,{api,escapeHTML,fmt,integer,pct,timeLabel});await PaperWorkspace.init(bootstrap.features,{api,escape:escapeHTML,fmt,integer,signed,pct,toast,navigate,rerender:()=>{if(state)renderActive(state);if(researchRun)renderResearch();}});await refresh();}catch{$("connection-error").textContent="Cannot reach the local application. Start the server and refresh this page.";$("connection-error").classList.remove("hidden");return;}async function poll(){await refresh();setTimeout(poll,2000);}setTimeout(poll,2000);}
+async function start(){try{const bootstrap=await api("/api/bootstrap");csrf=bootstrap.csrf;window.EveningPairs?.init(bootstrap.features,api);window.OIReview?.init(bootstrap.features,api);LevelResearch.init(bootstrap.features,{api,escape:escapeHTML,fmt,integer,signed,pct});window.OIDiscovery?.init(bootstrap.features,{api,escapeHTML,fmt,integer,pct,timeLabel});await PaperWorkspace.init(bootstrap.features,{api,escape:escapeHTML,fmt,integer,signed,pct,toast,navigate,rerender:()=>{if(state)renderActive(state);if(researchRun)renderResearch();}});await refresh();}catch{$("connection-error").textContent="Cannot reach the local application. Start the server and refresh this page.";$("connection-error").classList.remove("hidden");return;}async function poll(){await refresh();setTimeout(poll,2000);}setTimeout(poll,2000);}
 let btRequest=0, btRun=null;
 const btPageSize=100;
 const fractionAsPercent=value=>numeric(value)?fmt(Number(value)*100,1)+"%":"—";

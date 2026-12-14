@@ -112,7 +112,7 @@ window.PaperWorkspace = (() => {
     node("research-watch-date").replaceChildren(...lists.map(item=>new Option(`${item.target_session} · ${label(item)} · ${item.rows.length} stocks`,item.id)));
     node("research-watch-date").value=selectedList||"";
     node("research-watch-date").disabled=!lists.length;
-    const oiWatch=selected?.strategy_version==="evening-oi-reversal-1";
+    const oiWatch=selected?.strategy_version?.startsWith("evening-oi-reversal-");
     node("research-watch-oi-heading").textContent=oiWatch?"Level to watch":"Futures OI / change";
     const sameDate=selected && publication?.target_session===selected.target_session;
     const status=selected && (isActive(selected)

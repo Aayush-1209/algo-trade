@@ -27,8 +27,8 @@ def _option(row, previous):
             "close": row["close"], "baseline_reason": reason, "lot_size": row["lot_size"]}
 
 
-def saved_chain(store: ResearchStore, run_id, symbol):
-    run = store.get(run_id)
+def saved_chain(store: ResearchStore, run_id, symbol, *, preview=None):
+    run = preview or store.get(run_id)
     if not run or run["kind"] != "real_eod":
         raise ValueError("Choose a saved real evening scan.")
     member = next((item for item in run["results"] if item["symbol"] == symbol), None)

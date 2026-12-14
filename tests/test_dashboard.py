@@ -223,6 +223,44 @@ class LocalAppTests(unittest.TestCase):
                 response=client.post("/api/research/scan",json={"session":"2026-11-06","strategy":"unverified"},headers=headers)
                 self.assertEqual(response.status_code,422)
 
+    def test_dominance_preview_keeps_saved_run_and_chain(self):
+        from fo_intelligence.research_store import ResearchStore
+        from fo_intelligence.sessions import previous_sessions
+        from test_eod import SESSION, fixture_files
+        from test_evening_oi import context
+        store = ResearchStore(self.root/"data"/"research.sqlite3")
+        for day in previous_sessions(SESSION,20)+[SESSION]:
+            cash,fo = fixture_files(day,final_close=104.8,call_oi=15000)
+            store.import_eod(cash,fo.replace(",95,",",105,"),day)
+        saved=store.scan_eod(SESSION,strategy="oi_reversal",evening_context=context())
+        with self.client() as client:
+            path = "/api/research/runs/"+saved["id"]
+            original=client.get(path).json()
+            self.assertEqual(original["strike_audit"]["EXAMPLE"]["put_oi"],6000)
+            preview=client.get(path+"?preview=true").json()
+            self.assertEqual(preview["preview_of"],saved["id"])
+            self.assertFalse(preview["publication_eligible"])
+            self.assertEqual(preview["results"][0]["analysis"]["metrics"]["oi_reversal"]["dominance"]["ratio"],2.5)
+            self.assertEqual(client.get(path+"/options/EXAMPLE?preview=true").status_code,200)
+        self.assertEqual(len(store.recent()),1)
+        self.assertEqual(store.get(saved["id"]),saved)
+
+    def test_evening_comparison_boundaries_and_limit_checks(self):
+        with self.client(mode="demo") as client:
+            self.assertFalse(client.get("/api/bootstrap").json()["features"]["evening_pairs"])
+            self.assertEqual(client.get("/api/evening-pairs").status_code,400)
+        with self.client() as client:
+            self.assertTrue(client.get("/api/bootstrap").json()["features"]["evening_pairs"])
+            self.assertEqual(client.get("/api/evening-pairs").json()["matched"], 0)
+            self.assertEqual(client.get("/api/evening-pairs/dates").json()["dates"], [])
+            self.assertEqual(client.get("/api/evening-pairs?cost_bps=-5").status_code,400)
+            url = "/api/evening-pairs/replay"
+            self.assertEqual(client.post(url, json={}).status_code,403)
+            self.assertEqual(client.post(url, json={"session":"2026-12-03","limit":21},
+                                         headers=self.headers(client)).status_code,422)
+            self.assertEqual(client.post(url, json={"session":"2026-12-03","limit":15},
+                                         headers=self.headers(client)).status_code,400)
+
     def test_new_workspace_has_no_synthetic_market_values(self):
         with self.client() as client:
             data = client.get("/api/snapshot").json()

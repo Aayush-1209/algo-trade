@@ -21,6 +21,7 @@ from .screening import sample_dataset, screen
 from .feed import IST
 from .bhavcopy import import_session
 from .evening_job import EveningJob, preserved_publication
+from . import evening_pairs
 from .late_monitoring import LateMonitoring
 from .archive_replay import ArchiveReplay
 from .cold_archive import ArchiveError
@@ -47,11 +48,17 @@ class EodImportBody(BaseModel):
 class EodScanBody(BaseModel):
     session: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     limit: int = Field(default=15, ge=1, le=20)
-    strategy: Literal["oi_reversal", "momentum"] = "oi_reversal"
+    strategy: Literal["oi_reversal", "oi_dominance", "momentum"] = "oi_reversal"
 
 
 class ScheduleBody(BaseModel):
     enabled: bool = Field(strict=True)
+
+
+class PairReplayBody(BaseModel):
+    session: date
+    limit: int = Field(default=15, ge=1, le=20)
+    dominant: bool = Field(default=True, strict=True)
 
 
 class BacktestBody(BaseModel):
@@ -137,7 +144,20 @@ def create_app(root=None, mode=None, runtime=None):
 
     discovery_thread=threading.Thread(target=discovery_loop,daemon=True,name="oi-discovery-preparation")
 
-    def run_and_publish(session, limit=15, preserve=False, strategy="oi_reversal"):
+    replay_lock = threading.Lock()
+
+    def record_pair(result):
+        # A missing archive must never invalidate the primary watchlist.
+        try:
+            pair = evening_pairs.record_scan(research, result)
+            study = "Forward" if pair["study"] == "forward" else "Replay"
+            counts = [len(pair[side]["picks"]) for side in evening_pairs.SIDES]
+            note = pair.get("reason") or "Compare under Forward record."
+            result["pair_message"] = f"{study} comparison · {counts[0]} momentum · {counts[1]} reversal. {note}"
+        except (ValueError, OSError, sqlite3.Error, KeyError, TypeError):
+            result["pair_message"] = "Comparison unavailable. Check saved daily files and OI coverage, then rescan."
+
+    def run_and_publish(session, limit=15, preserve=False, strategy="oi_dominance"):
         result = research.scan_eod(session, limit=limit, strategy=strategy)
         if (runtime.mode == "live" and result.get("publication_eligible")
                 and result["next_session"] > datetime.now(IST).date().isoformat()):
@@ -147,6 +167,8 @@ def create_app(root=None, mode=None, runtime=None):
                     result = retained
                 else:
                     result["publication"] = research.publish(result["id"])
+        if runtime.mode == "live":
+            record_pair(result)
         activate_today()
         discovery_wake.set()
         return result
@@ -157,11 +179,18 @@ def create_app(root=None, mode=None, runtime=None):
         return result
 
     job = EveningJob(research, fetch_session, lambda session: run_and_publish(session, preserve=True),
-                     live=runtime.mode == "live")
+                     live=runtime.mode == "live", record_retained=record_pair)
 
     @asynccontextmanager
     async def lifespan(app):
         runtime.start()
+        if runtime.mode == "live":
+            # Handle a server update or an interrupted scan after a successful publication.
+            queued = research.next_publication(datetime.now(IST).date().isoformat())
+            if queued:
+                pending = research.get(queued["run_id"])
+                if pending:
+                    record_pair(pending)
         job.start()
         discovery_thread.start()
         try:
@@ -229,7 +258,8 @@ def create_app(root=None, mode=None, runtime=None):
         return {"csrf": csrf, "redirect_url": ORIGIN + "/kite/callback", "version": "0.4.0",
                 "features": {"late_monitoring": True, "paper_journal": True, "watch_research": True,
                              "paper_event_links": True, "level_research": True, "oi_discovery": True,
-                             "oi_discovery_pattern_filter": True, "oi_review": True, "oi_review_minute": True}}
+                             "oi_discovery_pattern_filter": True, "oi_review": True, "oi_review_minute": True,
+                             "evening_pairs": runtime.mode == "live"}}
 
     @app.get("/api/oi-review")
     def oi_review(session: date | None = None, count: int = 1, timing: Literal["strict", "minute"] = "strict"):
@@ -381,6 +411,7 @@ def create_app(root=None, mode=None, runtime=None):
     def research_status():
         return {"storage": "data/research.sqlite3", "runs": research.recent(),
                 "live_scanning": False, "real_eod_scanning": True, "evening_oi_ranking": True,
+                "evening_dominance": True,
                 "eod": research.eod_status(), "schedule": job.state(),
                 "message": "Import official NSE cash and derivatives UDiFF CSVs for completed sessions. Real EOD research uses imported files; broker history downloading is not yet connected."}
 
@@ -429,6 +460,37 @@ def create_app(root=None, mode=None, runtime=None):
             return run_backtest(research, body.start, body.end, body.limit, body.cost_bps, body.holdout_start)
         except ValueError as exc:
             raise UserError(str(exc)) from None
+
+    @app.get("/api/evening-pairs")
+    def compare_evenings(study: Literal["forward", "replay"] = "forward", limit: int = 15,
+                         cost_bps: float = 0, start: date | None = None, end: date | None = None,
+                         dominant: bool = True):
+        if runtime.mode != "live":
+            raise UserError("Open the live workspace to compare evening research.")
+        try:
+            return evening_pairs.report(research, study, limit, cost_bps,
+                                        start and start.isoformat(), end and end.isoformat(), dominant=dominant)
+        except ValueError as exc:
+            raise UserError(str(exc)) from None
+
+    @app.get("/api/evening-pairs/dates")
+    def replayable_evenings():
+        if runtime.mode != "live":
+            raise UserError("Open the live workspace to compare evening research.")
+        return evening_pairs.replay_dates(research)
+
+    @app.post("/api/evening-pairs/replay")
+    def replay_evening(body: PairReplayBody):
+        if runtime.mode != "live":
+            raise UserError("Open the live workspace to compare evening research.")
+        if not replay_lock.acquire(blocking=False):
+            raise UserError("Another evening replay is running. Retry when it finishes.")
+        try:
+            return evening_pairs.replay(research, body.session.isoformat(), body.limit, dominant=body.dominant)
+        except ValueError as exc:
+            raise UserError(str(exc)) from None
+        finally:
+            replay_lock.release()
 
     @app.get("/api/forward")
     def forward_results():
@@ -513,12 +575,28 @@ def create_app(root=None, mode=None, runtime=None):
     def run_sample_scan():
         return research.save(screen(sample_dataset()))
 
+    def preview_dominance(saved):
+        from .evening_oi import VERSION as ORIGINAL, rank_evening, ReversalConfig
+        if not saved or saved.get("strategy_version") != ORIGINAL:
+            raise UserError("Choose an original reversal scan for the same-strike preview.")
+        dataset = saved["input_dataset"]
+        cal = dataset["calendar"].get("sessions")
+        result = rank_evening(research._inputs(saved["session"],cal,dataset["imports"]), saved["session"],
+                              dataset["evening_context"], config=ReversalConfig(**saved["config"]),
+                              calendar_sessions=cal, calendar_snapshot=dataset["calendar"], dominant=True)
+        return dict(result, preview_of=saved["id"], cutoff=saved["cutoff"], publication_eligible=False)
+
     @app.get("/api/research/runs/{identity}")
-    def scan_result(identity: str):
+    def scan_result(identity: str, preview: bool = False):
         result = research.get(identity)
         if not result:
             return JSONResponse({"detail": "Scan run not found."}, status_code=404)
         if result["kind"] == "real_eod":
+            if preview:
+                return preview_dominance(result)
+            from .evening_oi import VERSION as ORIGINAL, original_strikes
+            if result["strategy_version"] == ORIGINAL:
+                result["strike_audit"] = original_strikes(research, result)
             result["publication_state"] = research.publication_from_run(identity)
             result["late_monitoring_available"] = runtime.mode == "live"
         return result
@@ -542,10 +620,11 @@ def create_app(root=None, mode=None, runtime=None):
         return cohort
 
     @app.get("/api/research/runs/{identity}/options/{symbol}")
-    def historical_option_chain(identity: str, symbol: str):
+    def historical_option_chain(identity: str, symbol: str, preview: bool = False):
         from .eod_chain import saved_chain
         try:
-            return saved_chain(research, identity, symbol)
+            return saved_chain(research, identity, symbol,
+                               preview=preview_dominance(research.get(identity)) if preview else None)
         except ValueError as exc:
             raise UserError(str(exc)) from None
 

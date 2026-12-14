@@ -84,7 +84,8 @@ def summarize(rows, contracts, session, cutoff):
 
 def load_evidence(root, session, contracts, cutoff):
     """Use a single hot snapshot; cold replay only if the late window is absent."""
-    root = Path(root)
+    # ColdArchive resolves relative chunk paths inside its own archive directory.
+    root = Path(root).resolve()
     policy = session_policy(session)
     if policy["status"] != "verified_regular":
         return summarize([],contracts,session,cutoff)

@@ -47,6 +47,8 @@ class ResearchStore:
             db.execute("""CREATE TABLE IF NOT EXISTS forward_results(
                 run_id TEXT PRIMARY KEY REFERENCES eod_runs(id), target_import_id INTEGER NOT NULL REFERENCES eod_imports(id),
                 payload TEXT NOT NULL)""")
+            from .evening_pairs import create_tables
+            create_tables(db)
             db.execute("PRAGMA user_version=3")
 
     @contextmanager
@@ -114,7 +116,9 @@ class ResearchStore:
             first_id = db.execute("SELECT MIN(id) FROM eod_imports WHERE session=?", (session,)).fetchone()[0]
             if first_id == cursor.lastrowid:
                 from .forward import settle_import
+                from .evening_pairs import settle_pairs
                 settle_import(db, session, first_id, parsed["cash"])
+                settle_pairs(db, session, first_id, parsed["cash"])
             return {**summary,"import_id":cursor.lastrowid,"imported_at":imported_at,"already_imported":False}
 
     def imported_pair(self, session, cash_sha256, fo_sha256):
@@ -192,7 +196,13 @@ class ResearchStore:
         if date.fromisoformat(session) > datetime.now(IST).date():
             raise ValueError("Cannot scan a future market session.")
         inputs = self._inputs(session,calendar_sessions)
-        if strategy == "oi_reversal":
+        result = self.rank_eod(inputs, session, limit, strategy, next_session, calendar_sessions, evening_context)
+        return self._save(result,"eod_runs")
+
+    def rank_eod(self, inputs, session, limit, strategy, next_session=None, calendar_sessions=None,
+                 evening_context=None, *, recording_cutoff=None):
+        """Rank a fixed input set without making a new watchlist preview."""
+        if strategy in ("oi_reversal", "oi_dominance"):
             from .evening_oi import rank_evening, ReversalConfig
             from .evening_evidence import load_evidence
             from .discovery_service import DiscoveryService
@@ -208,26 +218,29 @@ class ResearchStore:
                 if current is None:
                     raise ValueError("Import the completed session before ranking OI candidates")
                 evening_context = dict(session=session,cash_unit="INR" if assessment else "unknown",
-                    cash_assessment=assessment,recording=load_evidence(root,session,current["derivatives"],cutoff))
-            result = rank_evening(inputs,session,evening_context,config=ReversalConfig(limit=limit),calendar_sessions=calendar_sessions)
+                    cash_assessment=assessment,recording=load_evidence(root,session,current["derivatives"],
+                                                                      min(cutoff, recording_cutoff or cutoff)))
+            result = rank_evening(inputs,session,evening_context,config=ReversalConfig(limit=limit),
+                                  calendar_sessions=calendar_sessions, dominant=strategy=="oi_dominance")
         elif strategy == "momentum":
             result = scan_imports(inputs,session,next_session_value=next_session,
                 calendar_sessions=calendar_sessions,config=EodConfig(limit=limit))
         else:
             raise ValueError("Unknown evening ranking mode")
-        return self._save(result,"eod_runs")
+        return result
 
     def replay_eod(self, identity):
         saved = self.get(identity)
         if not saved or saved.get("kind") != "real_eod":
             raise ValueError("Choose a saved real EOD run to replay.")
         dataset = saved["input_dataset"]
-        from .evening_oi import VERSION as OI_VERSION, rank_evening, ReversalConfig
-        if saved["strategy_version"] == OI_VERSION:
+        from .evening_oi import VERSION as OI_VERSION, DOMINANT_VERSION, rank_evening, ReversalConfig
+        if saved["strategy_version"] in (OI_VERSION, DOMINANT_VERSION):
             calendar = dataset["calendar"].get("sessions")
             replayed = rank_evening(self._inputs(saved["session"],calendar,dataset["imports"]),saved["session"],
                 dataset["evening_context"],config=ReversalConfig(**saved["config"]),
-                calendar_sessions=calendar,calendar_snapshot=dataset["calendar"])
+                calendar_sessions=calendar,calendar_snapshot=dataset["calendar"],
+                dominant=saved["strategy_version"] == DOMINANT_VERSION)
             replayed["cutoff"] = saved["cutoff"]
             return replayed
         if saved["strategy_version"] not in (VERSION, COVERAGE_VERSION, LEGACY_VERSION):
@@ -257,8 +270,8 @@ class ResearchStore:
             old = db.execute("SELECT payload,state,activated_at FROM eod_publications WHERE run_id=?",(run_id,)).fetchone()
             if old:
                 return {**json.loads(old[0]),"state":old[1],"activated_at":old[2]}
-            from .evening_oi import VERSION as OI_VERSION
-            if saved["strategy_version"] not in (VERSION, OI_VERSION):
+            from .evening_oi import VERSION as OI_VERSION, DOMINANT_VERSION
+            if saved["strategy_version"] not in (VERSION, OI_VERSION, DOMINANT_VERSION):
                 raise ValueError("Rescan with the current EOD coverage policy before creating a publication.")
             active = db.execute("SELECT 1 FROM eod_publications WHERE target_session=? AND state='active'",(target,)).fetchone()
             if active:

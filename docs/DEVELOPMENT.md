@@ -2,6 +2,14 @@
 
 Updated 14 December 2026. This is the portable project handoff. Private account data, trade reviews, raw conversations and the original machine's detailed `CONTINUATION.md` are intentionally local and excluded from Git.
 
+## 14 December 2026 — Paired evening studies and same-strike ranking
+
+The [paired evening study](EVENING-COMPARISON.md) records momentum, original reversal and [same-strike reversal](EVENING-OI-RANKING.md) automatically for live evening scans. The dashboard and schedule default to the same-strike version. Direct Python scans retain their original defaults. Older API requests that omit the ranking retain original reversal. The UI sends the selected strategy explicitly. The earlier milestones below describe the defaults at the time.
+
+The comparison uses local research SQLite and keeps study versions, dates and stock limits separate. Historical replay can reuse the saved OI evidence across versions or load verified available archive chunks. Fixed relative archive paths and verified the read-only original-run preview. Both live-mode dashboard studies were checked in Chrome, including the two ranking versions and unchanged queue. Verification passed 476 Python tests, seven JavaScript UI checks, JavaScript syntax and package consistency. Test teardown can emit loopback socket resource warnings.
+
+Next, check automatic settlement after the next final daily import, monitor coverage by strike and collect fresh dates before considering threshold changes. Study price rejection and bounce timing separately from daily stock returns. Executable option P&L still requires timed entries, exit prices, spreads and depth.
+
 ## 14 December 2026 — Recorded-minute comparison
 
 Forward record → OI reaction review now offers a separate [cash timing comparison](OI-REACTION-REVIEW.md). A minute sample can arrive just before the strict elapsed-time target and the following sample too late. The strict result stays unavailable in that case. The new comparison can still measure the stock move if all required exchange minutes were captured.

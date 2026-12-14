@@ -60,6 +60,19 @@ class EveningJobTests(unittest.TestCase):
         self.assertIn("20-stock", state["detail"])
         self.assertEqual(job.store.publication_for(next_session(day))["id"], published["id"])
 
+    def test_record_both_when_an_existing_list_is_retained(self):
+        day = "2026-11-18"
+        job = self.open_job()
+        job.record_retained = Mock()
+        job.set_enabled(True)
+        run = self.save_run(job, day)
+        job.store.publish(run["id"], today=day)
+        job.step(evening(day))
+        job.step(evening(day, 19))
+        job.record_retained.assert_called_once()
+        self.assertEqual(job.record_retained.call_args.args[0]["id"], run["id"])
+        self.scan.assert_not_called()
+
     def test_publication_appearing_during_fetch_skips_scheduled_scan(self):
         job = self.open_job()
         job.set_enabled(True)

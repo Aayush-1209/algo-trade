@@ -102,6 +102,66 @@ class EveningRankingTests(unittest.TestCase):
             self.assertEqual(store.publish(saved["id"],today=SESSION)["symbols"],["EXAMPLE"])
 
 
+class DominanceTests(unittest.TestCase):
+    def rank(self, close, call, put, changes=()):
+        data = inputs()
+        data[-1]["cash"][0]["close"] = close
+        evidence = context()
+        for item in data[-1]["derivatives"]:
+            if item["kind"] not in ("CE", "PE"):
+                continue
+            ce = item["kind"] == "CE"
+            item.update(oi=call if ce else put, strike="105",
+                        identity=CE if ce else CE.replace(":CE:", ":PE:"))
+            evidence["recording"]["contracts"][item["identity"]] = {
+                "windows": {str(m):dict(status="available",change=n,change_pct=n/100)
+                            for m,n in zip((15,30,60),changes)}}
+        return rank_evening(data,SESSION,evidence,dominant=True)["results"][0]
+
+    def test_dominance_on_both_sides_and_approach(self):
+        self.assertEqual(self.rank(105,6000,4000)["analysis"]["bias"],"bearish")
+        self.assertEqual(self.rank(105,4000,6000)["analysis"]["bias"],"bullish")
+        for close,ce,pe in [(105,5999,4000),(105,4000,4000),(105.4,8000,4000),(104.6,4000,8000)]:
+            self.assertEqual(self.rank(close,ce,pe)["status"],"rejected")
+
+    def test_missing_and_zero_are_distinct(self):
+        data = inputs()
+        self.assertEqual(rank_evening(data,SESSION,context(),dominant=True)["selected_count"],0)
+        row = self.rank(105,6000,0)
+        dom = row["analysis"]["metrics"]["oi_reversal"]["dominance"]
+        self.assertIsNone(dom["ratio"])
+        self.assertTrue(dom["opposite_zero"])
+        self.assertEqual(dom["trend"],"unavailable")
+        self.assertEqual(self.rank(105,6000,None)["status"],"rejected")
+
+    def test_late_change_weight_and_support(self):
+        for changes,trend,support in [([100,200,400],"rising",True),([100],"rising",False),
+                                     ([0,0,0],"flat",False),([-100,-100,50],"mixed",False),
+                                     ([-100,-200,-400],"falling",False)]:
+            a=self.rank(105,9000,3000,changes)["analysis"]
+            d=a["metrics"]["oi_reversal"]["dominance"]
+            self.assertEqual((d["trend"],d["supported"]),(trend,support))
+            self.assertAlmostEqual(sum(a["families"].values()),a["score"])
+        self.assertGreater(self.rank(105,9000,3000,[100,0,0])["analysis"]["score"],
+                           self.rank(105,9000,3000,[0,0,100])["analysis"]["score"])
+
+    def test_audit_and_replay_keep_original_and_new_separate(self):
+        from fo_intelligence.evening_oi import original_strikes, DOMINANT_VERSION
+        with tempfile.TemporaryDirectory() as folder:
+            store = ResearchStore(Path(folder)/"research.sqlite3")
+            for day in previous_sessions(SESSION,20)+[SESSION]:
+                store.import_eod(*fixture_files(day,final_close=104.8),day)
+            old=store.scan_eod(SESSION,strategy="oi_reversal",evening_context=context())
+            self.assertEqual(original_strikes(store,old),{})
+            new=store.scan_eod(SESSION,strategy="oi_dominance",evening_context=context())
+            self.assertEqual(new["strategy_version"],DOMINANT_VERSION)
+            self.assertNotEqual(old["id"],new["id"])
+            for run in [new,old]:
+                replay = store.replay_eod(run["id"])
+                self.assertEqual(run["results"],replay["results"])
+                self.assertEqual(run["input_hash"],replay["input_hash"])
+
+
 class LateEvidenceTests(unittest.TestCase):
     def setUp(self):
         self.contracts=inputs()[-1]["derivatives"]
@@ -156,6 +216,10 @@ class LateEvidenceTests(unittest.TestCase):
             result=load_evidence(root,SESSION,self.contracts,SESSION+"T18:30:00+05:30")
             self.assertEqual(result["contracts"][CE]["windows"]["15"]["change"],1500)
             self.assertIn("not_assessed",result["archive_inventory_completeness"])
+            import os
+            if root.resolve().drive == Path.cwd().drive:
+                relative = load_evidence(os.path.relpath(root),SESSION,self.contracts,SESSION+"T18:30:00+05:30")
+                self.assertEqual(relative["contracts"],result["contracts"])
             (root/"data"/"recording_archive"/files[0]["path"]).write_bytes(b"corrupt")
             result=load_evidence(root,SESSION,self.contracts,SESSION+"T18:30:00+05:30")
             self.assertEqual(result["recording_source"],"archive_integrity_failure")

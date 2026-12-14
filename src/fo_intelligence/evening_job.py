@@ -23,10 +23,11 @@ def preserved_publication(store, session):
 
 
 class EveningJob:
-    def __init__(self, store, fetch_session, scan_session, live=True):
+    def __init__(self, store, fetch_session, scan_session, live=True, record_retained=None):
         self.store = store
         self.fetch_session = fetch_session
         self.scan_session = scan_session
+        self.record_retained = record_retained
         self.live = live
         self.stop = threading.Event()
         self.wake = threading.Event()
@@ -76,6 +77,10 @@ class EveningJob:
                       else "Scan saved. Review coverage and publication status in the evening shortlist.")
             if result.get("retained_publication"):
                 detail = f"Existing {result['selected_count']}-stock shortlist retained for {result['next_session']}."
+                if self.record_retained:
+                    self.record_retained(result)
+            if result.get("pair_message"):
+                detail += " " + result["pair_message"]
             with self.store.connection() as db:
                 db.execute("UPDATE evening_schedule SET last_session=?,last_run_id=?,next_retry_at=NULL,status='completed',detail=? WHERE id=1",
                            (session, result["id"], detail))

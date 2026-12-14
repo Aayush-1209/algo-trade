@@ -4,7 +4,9 @@ A local Indian stock futures and options research app. It screens completed trad
 
 See [Daily workflow](docs/DAILY-WORKFLOW.md) for the morning and evening routine, forward records and shutdown instructions.
 
-**Evening shortlist** defaults to [OI reversal watch](docs/EVENING-OI-RANKING.md). It looks for liquid F&O stocks closing near a leading call or put concentration. The observed call and put OI together must exceed 10 lakh for one expiry. The scan ranks the two sides separately and shows which level to watch, the distance from the close and the late OI changes supporting or weakening the setup.
+**Evening shortlist** defaults to [same-strike reversal](docs/EVENING-OI-RANKING.md). It looks for liquid F&O stocks closing near a leading call or put concentration. The observed call and put OI together must exceed 10 lakh for one expiry. The selected side needs at least 1.5× the opposite OI at the same strike. Recent additions rank first.
+
+**Forward record → Evening strategy comparison** compares momentum against the original or same-strike reversal ranking for matching dates. Both shortlists are recorded during a real evening scan. Only the chosen list can become the active watchlist. See [paired study and historical replay](docs/EVENING-COMPARISON.md) for how the app measures directional stock returns.
 
 **OI opportunities:** Today's watchlist also prepares a separate pool from saved Bhavcopies automatically. It retains large call/put references throughout the session, records approaches, contacts, rejections, breaks and retests, and follows sampled cash outcomes. **My OI-rejection pattern** filters confirmed call-level downward reactions or put-level bounces with positive comparable five-minute OI change. Qualification and monitoring activation are shown separately. No discovery terminal commands are needed; read [the dashboard workflow and current limits](docs/OI-DISCOVERY.md).
 

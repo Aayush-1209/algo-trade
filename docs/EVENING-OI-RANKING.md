@@ -1,6 +1,14 @@
-# Evening OI reversal watch — version 1
+# Evening OI reversal watch
 
-The default dashboard evening scan and the enabled evening schedule now use `evening-oi-reversal-1`. Choose **Momentum comparison** to run the previous ranking explicitly. Old runs, publications and forward records remain unchanged. A newly published future list replaces only its pending list, never an already active session; favourites remain saved.
+The dashboard and evening schedule default to **Same-strike reversal · 1.5×** (`evening-oi-reversal-2`). The original ranking remains available under **OI reversal watch · original**. Existing selections, published lists and hearts are preserved. Use **Preview same-strike rules** on an original scan for a read-only comparison. **Run real scan** can publish the chosen list for a future session. [Paired research](EVENING-COMPARISON.md) records both reversal variants against momentum independently.
+
+## Same-strike rules in version 2
+
+Apply the shared eligibility rules below, then compare daily call and put OI at the candidate's exact strike, expiry and lot size. A call watch requires call OI at least 1.5 times put OI, and vice versa. Missing opposing data disqualifies the level. An observed zero opposite a positive value passes and is shown explicitly without a fabricated ratio. A close beyond a call level or below a put level requires a new test of price behaviour. A larger opposing position does not automatically reverse the bias.
+
+Proximity contributes up to 25 points, same-side concentration 30, liquidity 10 and same-strike dominance 15. The dominance points equal 15 times the excess of the ratio over one, capped at 15. Late OI contributes up to ±20. Half uses the original late score below. The remaining ±10 uses signed changes divided by ten lots and clipped to ±1, weighted 50%, 30% and 20% for 15, 30 and 60 minutes respectively. Missing or zero-base comparisons earn no credit.
+
+The highest scoring valid level represents a stock. Among stocks clearing the score floor, **Recent additions** rank first. These require a positive 15-minute change, at least two comparable windows and no negative comparable change. Other cases are **Level only** with rising, mixed, flat, falling or unavailable evidence. Score sorts within each group. All three windows end at the same observation. A positive set of changes does not imply uninterrupted growth or identify which traders opened positions.
 
 ## Eligibility
 
@@ -10,7 +18,7 @@ The default dashboard evening scan and the enabled evening schedule now use `eve
 - Use the top three concentrations on each side separately, with at least 5% of that side's observed daily OI. A call level must be at/above the cash close; a put level at/below it. Distance must be at most 1% **and** 0.5 ATR. A broken level is not labelled a reversal candidate.
 - Missing close recording or unresolved cash units excludes the stock with a reason. Daily OI units are not silently converted or certified. This first version cannot produce a qualified quantity shortlist from Bhavcopy alone on a day with no usable Kite recording.
 
-## Ranking, fixed before outcome review
+## Original ranking in version 1
 
 | Component | Points | Meaning |
 |---|---:|---|
@@ -31,7 +39,7 @@ Saved scans freeze their daily import IDs, ranking settings, cash-unit assessmen
 
 ## Workflow
 
-Use **Evening shortlist → OI reversal watch → Run real scan** after importing the final daily files. The prior 20 sessions must match the cached official downloads for the INR assessment. An eligible future scan queues the next trading session automatically. The optional 18:30 schedule uses this mode too. Start the app and connect Kite before the session to gather evidence. No separate discovery command is needed.
+Use **Evening shortlist → Same-strike reversal · 1.5× → Run real scan** after importing the final daily files. The prior 20 sessions must match the cached official downloads for the INR assessment. An eligible future scan queues the next trading session automatically. The optional 18:30 schedule uses this mode too. Start the app and connect Kite before the session to gather evidence. No separate discovery command is needed.
 
 The strike column shows the shortest comparable closing window and the level's share of same-side daily OI. Expand the row to compare all three intervals and the separate near-close call and put quantities. **Today's watchlist** distinguishes the active evening publication from a later research preview for the same day. Favourites can appear first while retaining their original ranks.
 

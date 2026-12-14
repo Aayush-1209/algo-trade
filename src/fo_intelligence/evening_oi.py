@@ -8,6 +8,58 @@ from .eod import EodConfig, scan_imports, _pct, LIMITATIONS
 from .oi_discovery import digest, numeric
 
 VERSION = "evening-oi-reversal-1"
+DOMINANT_VERSION = "evening-oi-reversal-2"
+MIN_DOMINANCE = 1.5
+
+
+def original_strikes(store, run):
+    """Display-only audit of the legacy choice. Never edit the frozen run or its bias."""
+    ref = next((p for p in run["input_dataset"]["imports"] if p["session"] == run["session"]), None)
+    if not ref:
+        return {}
+    data = store.import_for(run["session"], ref["import_id"], include_derivatives=True)
+    if not data or data.get("fo_sha256") != ref.get("fo_sha256"):
+        return {}
+    values = {(c["symbol"],c["expiry"],float(c["strike"]),c["kind"]):c["oi"]
+              for c in data["derivatives"] if c["kind"] in ("CE","PE")}
+    result = {}
+    for row in run["results"]:
+        metrics = (row.get("analysis") or {}).get("metrics",{})
+        level = metrics.get("oi_reversal")
+        if level:
+            key = (row["symbol"], metrics["expiry"], level["strike"])
+            ce, pe = (values.get((*key,side)) for side in ("CE","PE"))
+            if ce is not None and pe is not None:
+                result[row["symbol"]] = dict(call_oi=ce, put_oi=pe)
+    return result
+
+
+def _dominance(level, opposite, windows):
+    """Use only the same daily strike and expiry. Zero and missing are different."""
+    if opposite is None or opposite["oi"] is None:
+        return None
+    own, other = level["oi"], opposite["oi"]
+    if own < MIN_DOMINANCE * other:
+        return None
+    changes = [w["change"] for w in windows.values()
+               if w.get("status") == "available" and w.get("change_pct") is not None]
+    if not changes:
+        trend = "unavailable"
+    elif min(changes) < 0 < max(changes):
+        trend = "mixed"
+    elif max(changes) > 0:
+        trend = "rising"
+    elif min(changes) < 0:
+        trend = "falling"
+    else:
+        trend = "flat"
+    recent = windows.get("15", {})
+    supported = (trend == "rising" and len(changes) >= 2 and recent.get("status") == "available"
+                 and recent.get("change_pct") is not None and recent["change"] > 0)
+    return dict(call_oi=own if level["kind"]=="CE" else other,
+                put_oi=own if level["kind"]=="PE" else other,
+                ratio=own/other if other else None, opposite_zero=other == 0,
+                minimum=MIN_DOMINANCE, trend=trend, comparable_windows=len(changes), supported=supported)
 
 
 @dataclass(frozen=True)
@@ -31,7 +83,8 @@ class ReversalConfig:
             raise ValueError("Unsupported reversal ranking policy")
 
 
-def rank_evening(imports, session, context, *, config=None, calendar_sessions=None, calendar_snapshot=None):
+def rank_evening(imports, session, context, *, config=None, calendar_sessions=None, calendar_snapshot=None,
+                 dominant=False):
     config = config or ReversalConfig()
     # Retain established import/calendar/membership coverage checks; replace the
     # momentum-specific selections, not their immutable historical versions.
@@ -84,6 +137,8 @@ def rank_evening(imports, session, context, *, config=None, calendar_sessions=No
         sums = {side:sum(r["oi"] for r in rows if r["kind"]==side) for side in ("CE","PE")}
         candidates = []
         all_levels = {}
+        excluded = []
+        by_strike = {(r["kind"],float(r["strike"])):r for r in rows} if dominant else {}
         for side in ("CE","PE"):
             levels = sorted((r for r in rows if r["kind"]==side and r["oi"]>0),key=lambda r:(-r["oi"],float(r["strike"])))
             all_levels[side] = levels
@@ -103,13 +158,35 @@ def rank_evening(imports, session, context, *, config=None, calendar_sessions=No
                 families = dict(proximity=35*(1-max(distance_pct/config.max_distance_pct,distance/atr/config.max_distance_atr)),
                     concentration=15*min(1,share/.25)+15*{1:1,2:.7,3:.4}[rank],
                     late_oi=late, cash_liquidity=5+10*min(1,math.log2(turnover/config.min_turnover)/5))
+                comparison = {}
+                if dominant:
+                    other = "PE" if side=="CE" else "CE"
+                    opposite = by_strike.get((other,strike))
+                    check = _dominance(level, opposite, windows)
+                    if check is None:
+                        reason = (f"{side} {level['oi']:,.0f} vs {other} {opposite['oi']:,.0f} falls short of {MIN_DOMINANCE}×"
+                                  if opposite else f"No matching {other} observation")
+                        excluded.append(f"INR {strike:g} · {reason}")
+                        continue
+                    comparison["dominance"] = check
+                    # Shift 15 points from proximity and turnover into same-strike separation.
+                    families["proximity"] *= 25/35
+                    families["cash_liquidity"] *= 10/15
+                    families["dominance"] = 15*min(1, (check["ratio"] or 2.5)-1)
+                    # Half the late score measures recent additions in lots. A fall offsets
+                    # earlier growth. No credit for missing or zero-base intervals.
+                    recent_lots = sum(weight*max(-1,min(1,w["change"]/(10*level["lot_size"])))
+                                      for m,weight in (("15",.5),("30",.3),("60",.2))
+                                      if (w:=windows.get(m,{})).get("status")=="available"
+                                      and w.get("change_pct") is not None)
+                    families["late_oi"] = late/2 + 10*recent_lots
                 families = {k:round(v,2) for k,v in families.items()}
                 candidates.append(dict(side=side,identity=level["identity"],strike=strike,rank=rank,
                     share=share,raw_oi=level["oi"],distance_pct=distance_pct,distance_atr=distance/atr,
-                    windows=windows,score=round(sum(families.values()),2),families=families))
+                    windows=windows,score=round(sum(families.values()),2),families=families,**comparison))
         candidates.sort(key=lambda v:(-v["score"],v["distance_pct"],v["side"],v["strike"]))
         if not candidates:
-            row.update(stage="oi_filter",reasons=["Close is not on the approach side within 1% and 0.5 ATR of a top-three CE/PE level with at least 5% side share"])
+            row.update(stage="oi_filter",reasons=excluded or ["Close is not on the approach side within 1% and 0.5 ATR of a top-three CE/PE level with at least 5% side share"])
             continue
         choice = candidates[0]
         side,level = choice["side"],choice["strike"]
@@ -135,6 +212,13 @@ def rank_evening(imports, session, context, *, config=None, calendar_sessions=No
             f"Level holds {choice['share']*100:.1f}% of observed {side} OI for {expiry}",
             f"Saved near-close CE+PE quantity {basket['observed_combined_oi']:,.0f} exceeds 10 lakh; partial observed basket",
             f"20-session mean cash turnover INR {turnover/10_000_000:.2f} crore"]
+        if dominant:
+            check = choice["dominance"]
+            strength = f"{check['ratio']:.2f}×" if check["ratio"] is not None else "opposite OI zero"
+            notes.insert(1, f"Same strike · CE {check['call_oi']:,.0f} vs PE {check['put_oi']:,.0f} · {side} {strength}")
+            priority = "Recent additions" if check["supported"] else "Level only"
+            notes.insert(2, f"{priority} · late {side} OI {check['trend']} · {check['comparable_windows']}/3 comparable windows")
+            conflicts.extend(excluded)
         for minutes in (15,30,60):
             v=choice["windows"].get(str(minutes),{})
             notes.append(f"Last {minutes}m {side} OI: {v['change']:+,.0f} ({v['change_pct']:+.2f}%)" if v.get("status")=="available" and v.get("change_pct") is not None else f"Last {minutes}m OI unavailable / incomparable")
@@ -143,14 +227,20 @@ def rank_evening(imports, session, context, *, config=None, calendar_sessions=No
                 families=choice["families"],metrics=metrics,evidence=notes,conflicts=conflicts,alternatives=candidates[1:],
                 next_day=f"Watch a fresh test of INR {level:.2f} and confirmed {'downward rejection' if side=='CE' else 'upward bounce'}. A gap beyond it requires a new reclaim/retest; do not enter from this evening rank alone.",trade_eligible=False))
     eligible = sorted((r for r in base["results"] if r["analysis"] and not r["reasons"]),key=lambda r:(-r["analysis"]["score"],r["symbol"]))
+    if dominant:
+        # Stable order keeps the score and symbol tiebreaks inside each group.
+        eligible.sort(key=lambda r: not r["analysis"]["metrics"]["oi_reversal"]["dominance"]["supported"])
     for i,row in enumerate(eligible):
         row.update(status="selected" if i<config.limit else "reserve",rank=i+1 if i<config.limit else None)
     base["input_dataset"]["evening_context"] = copy.deepcopy(context)
-    base["input_dataset"]["strategy_version"] = VERSION
+    version = DOMINANT_VERSION if dominant else VERSION
+    base["input_dataset"]["strategy_version"] = version
     ready = base["publication_eligible"] and context.get("cash_unit")=="INR" and bool(evidence.get("contracts"))
-    base.update(strategy_version=VERSION,config=asdict(config),input_hash=digest(base["input_dataset"]),
+    base.update(strategy_version=version,config=asdict(config),input_hash=digest(base["input_dataset"]),
         selected_count=min(len(eligible),config.limit),eligible_count=len(eligible),rejected_count=len(base["results"])-len(eligible),
         publication_ready=ready,publication_eligible=ready,data_status="data_ready" if ready else "insufficient_history_or_close_recording",
         notice="OI reversal watch ranking; score is not reversal probability. Near-close Kite quantity gate; daily concentration shares are file-native. Missing late intervals receive no bonus. Existing momentum scans remain separate.",
         limitations=LIMITATIONS+["Only stocks with saved near-close Kite quantities can pass the absolute OI gate; no daily-file unit conversion is assumed."])
+    if dominant:
+        base["notice"] = "Same-strike reversal watch · at least 1.5× opposing OI. Rejection or bounce still needs confirmation. Missing changes earn no bonus."
     return base
